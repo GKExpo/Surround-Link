@@ -80,12 +80,12 @@ For wire details, see [Protocol (`SL01`)](docs/PROTOCOL.md) and [Architecture](d
 
 ## Download
 
-Download the latest builds from the official **[GitHub Releases](https://github.com/GKExpo/Surround-Link/releases)** page:
+Download the latest release from **[GitHub Releases](https://github.com/GKExpo/Surround-Link/releases/latest)**:
 
-- **Windows Installer:** `SurroundLink-Setup-x64.exe` (Per-user installer, Windows 11 x64)
-- **Windows Portable:** `SurroundLink-Windows-x64.zip` (Extract and run `SurroundLink.exe`)
-- **Android Companion:** `SurroundLink-Android-debug.apk` (Android 10+ / API 29+)
-- **Integrity Checksums:** `SHA256SUMS.txt` (attached to each GitHub Release)
+- **Windows Installer:** [SurroundLink-Setup-x64.exe](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Setup-x64.exe) (Per-user installer, Windows 11 x64)
+- **Windows Portable:** [SurroundLink-Windows-x64.zip](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Windows-x64.zip) (Extract and run `SurroundLink.exe`)
+- **Android Companion:** [SurroundLink-Android-debug.apk](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Android-debug.apk) (Android 10+ / API 29+)
+- **Integrity Checksums:** [SHA256SUMS.txt](https://github.com/GKExpo/Surround-Link/releases/latest/download/SHA256SUMS.txt) (verify via `Get-FileHash <file> -Algorithm SHA256`)
 
 ---
 

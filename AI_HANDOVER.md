@@ -11,8 +11,8 @@ OpenAI Codex
 
 ## Git State
 - **Branch:** `main`
-- **Previous Releases:** `v0.2.0` (tag `c8acac5`, Release ID `467910648`, pre-release, preserved untouched)
-- **Current Release Target:** `v0.2.1` (`SurroundLink by STC — v0.2.1 Audio Stability Update`)
+- **Previous Release:** `v0.2.0` (tag `c8acac5`, Release ID `467910648`, pre-release, preserved untouched)
+- **Latest Published Release:** `v0.2.1` (`SurroundLink by STC — v0.2.1 Audio Stability Update`, Release ID `468038063`, tag `b1c2aac`, `draft=false`, `prerelease=false`, `latest=true`, published `2026-12-03T16:36:53Z`, URL: https://github.com/GKExpo/Surround-Link/releases/tag/v0.2.1). Independently downloaded all 4 assets and verified `SHA256SUMS.txt`, portable ZIP entries (`47`), and `apksigner verify`.
 
 ## Current Development Objective
 Eliminate the owner-reported manual delay stuttering around `>= +150 ms` and `<= -150 ms`, stabilize wireless playback to Bluetooth-like smoothness using a decoupled jitter ring buffer and dedicated playback worker, reorganize `README.md` as permanent product documentation, and publish + independently verify the official `v0.2.1` GitHub Release.
