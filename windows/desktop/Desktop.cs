@@ -49,12 +49,13 @@ namespace SurroundLink {
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
     readonly TrustedStore trusted = new TrustedStore();
     readonly List<string> logLines = new List<string>();
+    readonly EventWaitHandle activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\STC.SurroundLink.Activate");
     Process host, hotspot;
     Pairing pair;
     Phone pendingPhone;
     string ticket, code;
     int attempts;
-    bool exiting, muted, syncingSliders, connectedStream;
+    bool exiting, muted, syncingSliders, connectedStream, shownTrayHint;
     string currentMode = "Cinema";
 
     T Get<T>(string name) where T : class { return (T)window.FindName(name); }
@@ -136,12 +137,28 @@ namespace SurroundLink {
         menu.Items.Add("Exit", null, (s, e) => { exiting = true; window.Close(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (s, e) => Restore();
+        tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
+
+        new Thread(() => {
+            while (!exiting) {
+                if (activateEvent.WaitOne(500) && !exiting) Later(Restore);
+            }
+        }) { IsBackground = true }.Start();
 
         window.Closing += (s, e) => {
-            if (!exiting) { e.Cancel = true; window.Hide(); }
-            else { End(); tray.Dispose(); }
+            if (!exiting) {
+                e.Cancel = true;
+                window.Hide();
+                if (!shownTrayHint) {
+                    shownTrayHint = true;
+                    tray.ShowBalloonTip(2500, "SurroundLink by STC", "Running in the system tray. Click the tray icon or Desktop shortcut to reopen.", Forms.ToolTipIcon.Info);
+                }
+            } else {
+                End();
+                tray.Dispose();
+                activateEvent.Dispose();
+            }
         };
-        window.StateChanged += (s, e) => { if (window.WindowState == WindowState.Minimized) window.Hide(); };
 
         Click("NavOverview", () => Page("Overview", "Listening room", "NavOverview"));
         Click("NavDevices", () => Page("DevicesPage", "My Devices", "NavDevices"));
@@ -279,7 +296,14 @@ namespace SurroundLink {
         Get<TextBlock>("WidthQuickText").Text = w + "%";
     }
 
-    void Restore() { window.Show(); window.WindowState = WindowState.Normal; window.Activate(); }
+    void Restore() {
+        window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Topmost = true;
+        window.Topmost = false;
+        window.Activate();
+        window.Focus();
+    }
 
     void Adapters() {
         if (host != null) { SetState("End the session before switching adapters.", "Connected", "#7BD8BF"); return; }
@@ -673,7 +697,13 @@ namespace SurroundLink {
         bool first;
         using (var instance = new Mutex(true, "Local\\STC.SurroundLink.Desktop", out first)) {
             if (!first) {
-                MessageBox.Show("SurroundLink is already open in the system tray.");
+                try {
+                    using (var ev = EventWaitHandle.OpenExisting("Local\\STC.SurroundLink.Activate")) {
+                        ev.Set();
+                    }
+                } catch {
+                    MessageBox.Show("SurroundLink is already running in the system tray (check the ^ taskbar overflow area).");
+                }
                 return;
             }
             try {
