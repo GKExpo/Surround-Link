@@ -102,11 +102,13 @@ Deliver a cohesive, locally-verified v0.2 Windows + Android companion release wi
 - Captured and inspected all 6 Windows screenshots in `docs/screenshots/windows/` (`overview.png`, `devices.png`, `studio.png`, `calibration.png`, `connections.png`, `metrics.png`) and fixed an initial light-themed `ComboBox` contrast defect.
 - Captured and inspected all 6 Android screenshots in `docs/screenshots/android/` (`home_disconnected.png`, `devices.png`, `settings.png`, `approval_modal.png`, `active_speaker.png`, `calibration_sheet.png`) and fixed button label clipping/ellipsizing defects.
 
-## Packaging Verification
-- `windows/build/product/SurroundLink.exe` (`48,640`+ bytes, compiled x64 .NET Framework 4.8 WPF).
-- `windows/build/distribution/SurroundLink-Windows-x64.zip` (independently extracted & runtime-verified).
-- `windows/build/distribution/SurroundLink-Setup-x64.exe` (built by Inno Setup 6; `Get-AuthenticodeSignature` reports `NotSigned`).
-- `android/build/SurroundLink-Android-debug.apk` (built by Gradle 8.13 / AGP 8.9.1, debug-signed & `apksigner` verified, installed on `SM-A166P` as v0.2 `versionCode=2`).
+## Packaging & GitHub Release Verification
+- **GitHub Release:** https://github.com/GKExpo/Surround-Link/releases/tag/v0.2.0 (`SurroundLink by STC — v0.2.0 Public Preview`, tag `v0.2.0` on `main` at `c8acac5`, marked `prerelease`).
+- `windows/build/product/SurroundLink.exe` (`91,136` bytes, compiled x64 .NET Framework 4.8 WPF).
+- `windows/build/distribution/SurroundLink-Windows-x64.zip` (`14,394,391` bytes, SHA-256 `a1fadab33b77852347685a2964879401872e920f17c0b6cdee5e85c79b6d6eb4`; independently extracted & runtime-verified).
+- `windows/build/distribution/SurroundLink-Setup-x64.exe` (`13,188,157` bytes, SHA-256 `a3a648a2a91433d3d60fb16848edb819183f291cfdbf2924b3133fc321e49cb0`; built by Inno Setup 6; `Get-AuthenticodeSignature` reports `NotSigned`).
+- `android/build/SurroundLink-Android-debug.apk` (`22,941,990` bytes, SHA-256 `990674c70d98a0547189431b20eafa2fa4abfa91a21d6b4c8dbe467f4c409120`; built by Gradle 8.13 / AGP 8.9.1, debug-signed & `apksigner` verified, installed on `SM-A166P` as v0.2 `versionCode=2`).
+- `windows/build/distribution/SHA256SUMS.txt` (`285` bytes) generated and uploaded alongside the three binaries; all 4 assets verified publicly downloadable.
 
 ## Known Issues & Current Blockers
 - `PrivateNetwork.exe` Wi-Fi Direct legacy GO times out while Windows Mobile Hotspot / `Local Area Connection* 4` holds the Wi-Fi Direct virtual adapter active; Phone Hotspot is the verified router-free mode.

@@ -1,7 +1,7 @@
 # SurroundLink by STC — Project Context
 **Tagline:** Your devices. One immersive sound system.  
 **Organization:** STC — Shardul Technologies Corporation  
-**Repository:** https://github.com/GKExpo/Surround-Link (`main`)
+**Repository:** https://github.com/GKExpo/Surround-Link (`main`) · **Latest Pre-Release:** https://github.com/GKExpo/Surround-Link/releases/tag/v0.2.0 (`v0.2.0`)
 
 ## Architecture Summary
 - **Windows Desktop (`windows/desktop/`):** Native .NET Framework 4.8 WPF application (`SurroundLink.exe`, `Shell.xaml`, `Desktop.cs`, `Pairing.cs`, `TrustedStore.cs`, `ProcessGroup.cs`) compiled via `csc.exe` and packaged by `windows/package.ps1` with an embeddable CPython 3.11.9 runtime, bundled OpenSSL 3, `Capture.exe`, `PrivateNetwork.exe`, and Inno Setup 6 (`SurroundLink-Windows-x64.zip`, `SurroundLink-Setup-x64.exe`).
