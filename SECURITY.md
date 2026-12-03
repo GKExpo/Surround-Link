@@ -1,0 +1,4 @@
+# Security
+The host captures the default render endpoint during a paired session. Stop the host to revoke the current session ticket. A ticket contains a certificate pin and random bearer secret. Anyone who obtains the ticket and network access can receive audio until host restart. Transfer it privately. The Wi-Fi passphrase is separate. The host binds a single IPv4 interface and permits one active receiver. TLS protects audio in transit. Windows firewall policy remains under the owner's control.
+
+Session certificates are generated in a temporary directory, loaded into memory, and removed before listening. Abrupt termination during creation may leave temporary files. The debug APK is signed with a local development key and is unsuitable for release signing. Report security issues privately to the repository owner without attaching audio recordings, private network identifiers, pairing tickets, keys or passwords.

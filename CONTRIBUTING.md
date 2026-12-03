@@ -1,0 +1,2 @@
+# Contributing
+Start with AGENTS.md and the handover. Run both build scripts, the Python tests and tests/android-wire.ps1 from the repository root. Use the opt-in hardware procedure when changing audio, scheduling or wireless setup. Record which device, transport and source mode were tested. Keep private credentials, identifiers, generated binaries and signing files outside changes. Name the verified milestone in the commit. Inspect remote history before pushing to main.

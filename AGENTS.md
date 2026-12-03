@@ -1,0 +1,4 @@
+# SurroundLink by STC engineering instructions
+Read AGENTS.md, AI_CONTEXT.md, AI_HANDOVER.md, PROJECT_STATUS.md and IMPLEMENTATION_PLAN.md in order. Follow the handover references before wider inspection.
+Preserve offline private wireless operation, local front audio, authenticated rear playback and explicit user control. Track same-router and phone-hotspot tests separately from the Windows private network.
+Record the exact build, simulation and hardware evidence separately. Never infer audible synchronization from packet timestamps. Update the four continuity documents at each milestone. Keep logs free of pairing material and personal network identifiers. Use normal Git pushes to GKExpo/Surround-Link main after inspecting remote history. Driver installation and system security changes require owner involvement.
