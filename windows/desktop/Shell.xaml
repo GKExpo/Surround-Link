@@ -1,0 +1,490 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SurroundLink by STC"
+        Background="#111317"
+        Foreground="#F2F5F7"
+        Width="1040"
+        Height="720"
+        MinWidth="880"
+        MinHeight="640"
+        FontFamily="Segoe UI Variable, Segoe UI"
+        WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+    </Style>
+    <Style x:Key="Muted" TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Foreground" Value="#9DA8B3"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="SectionLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Padding" Value="16,9"/>
+      <Setter Property="Background" Value="#20252C"/>
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="BorderBrush" Value="#30383F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Opacity" Value="0.86"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="b" Property="Opacity" Value="0.42"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#7BD8BF"/>
+      <Setter Property="Foreground" Value="#111317"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style x:Key="NavButton" TargetType="Button">
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Padding" Value="12,10"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#9DA8B3"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#20252C"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Margin" Value="0,4,0,8"/>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="10,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="itemBg" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="itemBg" Property="Background" Value="#2D3640"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="itemBg" Property="Background" Value="#243835"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="Background" Value="#171A20"/>
+      <Setter Property="BorderBrush" Value="#30383F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Name="ToggleButton"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Focusable="False"
+                            ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="cbBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="28"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="1" Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="#9DA8B3" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="cbBorder" Property="BorderBrush" Value="#56BFA2"/>
+                      </Trigger>
+                      <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="cbBorder" Property="Opacity" Value="0.5"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter Name="ContentSite"
+                                IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                Margin="12,7,32,7"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Left"/>
+              <Popup Name="Popup"
+                     Placement="Bottom"
+                     IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True"
+                     Focusable="False"
+                     PopupAnimation="Slide">
+                <Grid Name="DropDown" SnapsToDevicePixels="True" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <Border Background="#20252C" BorderBrush="#30383F" BorderThickness="1" CornerRadius="6" Margin="0,4,0,0">
+                    <ScrollViewer Margin="2" SnapsToDevicePixels="True">
+                      <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                    </ScrollViewer>
+                  </Border>
+                </Grid>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="#171A20"/>
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="BorderBrush" Value="#30383F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="4"/>
+    </Style>
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="8"/>
+      <Setter Property="Background" Value="#20252C"/>
+      <Setter Property="Foreground" Value="#7BD8BF"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="#171A20"/>
+      <Setter Property="Foreground" Value="#F2F5F7"/>
+      <Setter Property="CaretBrush" Value="#7BD8BF"/>
+      <Setter Property="BorderBrush" Value="#30383F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="220"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Left Navigation Rail -->
+    <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="0,0,1,0" Padding="16,24">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="4,0,0,28">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Canvas Width="28" Height="28" Margin="0,0,10,0">
+              <Border Width="28" Height="28" CornerRadius="7" Background="#20252C" BorderBrush="#30383F" BorderThickness="1"/>
+              <Rectangle Canvas.Left="6" Canvas.Top="10" Width="3" Height="8" RadiusX="1.5" RadiusY="1.5" Fill="#56BFA2"/>
+              <Rectangle Canvas.Left="12" Canvas.Top="6" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="#7BD8BF"/>
+              <Rectangle Canvas.Left="18" Canvas.Top="9" Width="3" Height="10" RadiusX="1.5" RadiusY="1.5" Fill="#56BFA2"/>
+            </Canvas>
+            <StackPanel>
+              <TextBlock FontSize="17" FontWeight="SemiBold" Text="SurroundLink"/>
+              <TextBlock FontSize="11" Foreground="#9DA8B3" Text="by STC"/>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="4,12,0,0">
+          <Border Background="#20252C" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+            <StackPanel>
+              <TextBlock FontSize="11" Foreground="#9DA8B3" Text="SESSION"/>
+              <TextBlock Name="RailStatus" FontSize="12.5" FontWeight="SemiBold" Foreground="#7BD8BF" Text="Idle" Margin="0,2,0,0"/>
+            </StackPanel>
+          </Border>
+          <TextBlock FontSize="11.5" Foreground="#9DA8B3" Text="Desktop v0.2 · Local-first"/>
+        </StackPanel>
+
+        <StackPanel>
+          <Button Name="NavOverview" Style="{StaticResource NavButton}" Content="Overview"/>
+          <Button Name="NavDevices" Style="{StaticResource NavButton}" Content="My Devices"/>
+          <Button Name="NavStudio" Style="{StaticResource NavButton}" Content="Surround Studio"/>
+          <Button Name="NavCalibration" Style="{StaticResource NavButton}" Content="Calibration"/>
+          <Button Name="NavConnections" Style="{StaticResource NavButton}" Content="Connectivity"/>
+          <Button Name="NavMetrics" Style="{StaticResource NavButton}" Content="Diagnostics"/>
+          <Button Name="NavInfo" Style="{StaticResource NavButton}" Content="Settings &amp; About"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Main Workspace -->
+    <Grid Grid.Column="1" Margin="32,24,32,18">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <!-- Header Bar -->
+      <DockPanel Margin="0,0,0,14">
+        <Border Name="StatusBadge" DockPanel.Dock="Right" Background="#20252C" BorderBrush="#30383F" BorderThickness="1" CornerRadius="14" Padding="12,5" VerticalAlignment="Center">
+          <TextBlock Name="StatusBadgeText" FontSize="12" FontWeight="SemiBold" Foreground="#9DA8B3" Text="Idle"/>
+        </Border>
+        <StackPanel>
+          <TextBlock Name="Title" FontSize="24" FontWeight="SemiBold" Text="Listening room"/>
+          <TextBlock Name="Subtitle" Style="{StaticResource Muted}" Text="Your devices. One immersive sound system."/>
+        </StackPanel>
+      </DockPanel>
+
+      <!-- Pages -->
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+        <StackPanel>
+
+          <!-- 1. Overview -->
+          <StackPanel Name="Overview">
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="10" Height="214" Margin="0,0,0,20">
+              <Viewbox Margin="14">
+                <Canvas Width="540" Height="186">
+                  <Ellipse Canvas.Left="125" Canvas.Top="12" Width="290" Height="162" Stroke="#2A343C" StrokeThickness="1.2"/>
+                  <Ellipse Canvas.Left="165" Canvas.Top="36" Width="210" Height="114" Stroke="#30383F" StrokeDashArray="4 3"/>
+                  <!-- Front Laptop -->
+                  <Rectangle Canvas.Left="234" Canvas.Top="14" Width="72" Height="38" RadiusX="5" RadiusY="5" Stroke="#7BD8BF" StrokeThickness="2.5" Fill="#20252C"/>
+                  <Path Data="M224,57 L316,57" Stroke="#7BD8BF" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                  <TextBlock Canvas.Left="330" Canvas.Top="24" Foreground="#F2F5F7" FontSize="12.5" FontWeight="SemiBold" Text="Windows · Front"/>
+                  <TextBlock Canvas.Left="330" Canvas.Top="41" Foreground="#9DA8B3" FontSize="11" Text="Local speakers"/>
+                  <!-- Listener -->
+                  <Ellipse Canvas.Left="262" Canvas.Top="84" Width="16" Height="16" Fill="#F2F5F7"/>
+                  <TextBlock Canvas.Left="286" Canvas.Top="84" Foreground="#9DA8B3" FontSize="11" Text="Listener"/>
+                  <!-- Rear Phone (only highlighted when connected/playing) -->
+                  <Rectangle Name="RoomPhoneRect" Canvas.Left="256" Canvas.Top="126" Width="28" Height="46" RadiusX="6" RadiusY="6" Stroke="#4A5560" StrokeThickness="2.5" Fill="#171A20"/>
+                  <Ellipse Name="RoomPhoneDot" Canvas.Left="267" Canvas.Top="133" Width="6" Height="6" Fill="#4A5560"/>
+                  <TextBlock Name="RoomPhoneLabel" Canvas.Left="300" Canvas.Top="131" Foreground="#9DA8B3" FontSize="12.5" FontWeight="SemiBold" Text="Rear phone · Not connected"/>
+                  <TextBlock Name="RoomPhoneSub" Canvas.Left="300" Canvas.Top="149" Foreground="#9DA8B3" FontSize="11" Text="Make your phone discoverable to pair"/>
+                </Canvas>
+              </Viewbox>
+            </Border>
+
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Nearby &amp; paired speaker"/>
+            <TextBlock Name="Hint" Style="{StaticResource Muted}" Margin="0,0,0,10" Text="Open SurroundLink on Android, enable Discoverable, then click Find speakers."/>
+            <ComboBox Name="Devices" Margin="0,0,0,10"/>
+            <CheckBox Name="RememberPhoneBox" IsChecked="True" Content="Remember this speaker as a trusted device after approval"/>
+            <WrapPanel Margin="0,2,0,16">
+              <Button Name="Search" Style="{StaticResource PrimaryButton}" Content="Find speakers"/>
+              <Button Name="Invite" Content="Connect"/>
+              <Button Name="Stop" Content="End session"/>
+            </WrapPanel>
+
+            <Grid Margin="0,4,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="24"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="0" Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock Name="GainQuickText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="75%"/>
+                    <TextBlock FontWeight="SemiBold" Text="Rear volume"/>
+                  </DockPanel>
+                  <Slider Name="GainQuick" Maximum="100" Value="75" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                </StackPanel>
+              </Border>
+              <Border Grid.Column="2" Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBlock Name="WidthQuickText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="80%"/>
+                    <TextBlock FontWeight="SemiBold" Text="Surround intensity"/>
+                  </DockPanel>
+                  <Slider Name="WidthQuick" Maximum="100" Value="80" IsSnapToTickEnabled="True" TickFrequency="1"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+
+          <!-- 2. My Devices -->
+          <StackPanel Name="DevicesPage" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Discovered on current network"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Only phones responding to verified local discovery appear here."/>
+            <ListBox Name="NearbyList" Height="110" Margin="0,0,0,10"/>
+            <WrapPanel Margin="0,0,0,18">
+              <Button Name="DevScanBtn" Style="{StaticResource PrimaryButton}" Content="Scan network"/>
+              <Button Name="DevConnectBtn" Content="Connect selected"/>
+              <Button Name="DevDisconnectBtn" Content="Disconnect"/>
+            </WrapPanel>
+
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Trusted devices"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Stored encrypted with Windows DPAPI for your account (public identity fingerprint only)."/>
+            <ListBox Name="TrustedList" Height="130" Margin="0,0,0,10"/>
+            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Selected trusted device alias"/>
+            <Grid Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBox Name="RenameBox" Grid.Column="0" Margin="0,0,8,0"/>
+              <Button Name="DevRenameBtn" Grid.Column="1" Margin="0" Content="Rename"/>
+            </Grid>
+            <WrapPanel>
+              <Button Name="DevTestBtn" Content="Test speaker"/>
+              <Button Name="DevAutoBtn" Content="Toggle auto-approve"/>
+              <Button Name="DevForgetBtn" Content="Forget device"/>
+            </WrapPanel>
+          </StackPanel>
+
+          <!-- 3. Surround Studio -->
+          <StackPanel Name="Studio" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Sound profile"/>
+            <ComboBox Name="ModeSelect" Margin="0,0,0,6"/>
+            <TextBlock Name="ModeDesc" Style="{StaticResource Muted}" Margin="0,0,0,16" Text="Cinema: warm stereo ambience extraction (120 Hz–7 kHz) for movies and shows."/>
+
+            <DockPanel Margin="0,0,0,4">
+              <TextBlock Name="GainText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="75%"/>
+              <TextBlock FontWeight="SemiBold" Text="Rear speaker volume"/>
+            </DockPanel>
+            <Slider Name="Gain" Maximum="100" Value="75" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,4,0,16"/>
+
+            <DockPanel Margin="0,0,0,4">
+              <TextBlock Name="WidthText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="80%"/>
+              <TextBlock FontWeight="SemiBold" Text="Surround intensity"/>
+            </DockPanel>
+            <Slider Name="Width" Maximum="100" Value="80" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,4,0,16"/>
+
+            <WrapPanel Margin="0,0,0,18">
+              <Button Name="MuteBtn" Content="Mute rear"/>
+              <Button Name="TestChimeBtn" Style="{StaticResource PrimaryButton}" Content="Test rear chime"/>
+            </WrapPanel>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,10" Text="Live PCM signal activity"/>
+                <DockPanel Margin="0,0,0,4">
+                  <TextBlock Name="FrontLevelText" DockPanel.Dock="Right" Style="{StaticResource Muted}" Text="0%"/>
+                  <TextBlock FontSize="12.5" Text="Front stereo capture (WASAPI)"/>
+                </DockPanel>
+                <ProgressBar Name="FrontMeter" Maximum="100" Value="0" Margin="0,0,0,10"/>
+                <DockPanel Margin="0,0,0,4">
+                  <TextBlock Name="RearLevelText" DockPanel.Dock="Right" Style="{StaticResource Muted}" Text="0%"/>
+                  <TextBlock FontSize="12.5" Text="Processed rear output"/>
+                </DockPanel>
+                <ProgressBar Name="RearMeter" Maximum="100" Value="0"/>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource Muted}" Text="Note: In system-loopback mode, Windows multimedia output owns front speaker volume. Use Mirror mode to verify basic path connectivity when testing mono or speech audio."/>
+          </StackPanel>
+
+          <!-- 4. Calibration -->
+          <StackPanel Name="Calibration" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Presentation delay"/>
+            <DockPanel Margin="0,0,0,4">
+              <TextBlock Name="DelayText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="100 ms"/>
+              <TextBlock Style="{StaticResource Muted}" Text="Host timestamp offset added to rear frames (0–500 ms)"/>
+            </DockPanel>
+            <Slider Name="DelaySlider" Minimum="0" Maximum="500" Value="100" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,6,0,14"/>
+            <WrapPanel Margin="0,0,0,18">
+              <Button Name="DelayResetBtn" Content="Reset to 100 ms"/>
+              <Button Name="CalibrationTestBtn" Style="{StaticResource PrimaryButton}" Content="Test rear chime"/>
+            </WrapPanel>
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="About front/rear synchronization"/>
+                <TextBlock Style="{StaticResource Muted}" Text="WASAPI loopback captures audio already sent to the laptop speakers, so Windows renders front audio immediately without host buffering. Fine-tune arrival alignment using the negative/positive rear trim inside the Android Calibration sheet. Controlled WAV playback (via host CLI) remains available for deterministic front/rear delay testing."/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- 5. Connectivity -->
+          <StackPanel Name="Connections" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Phone-facing network adapter"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Select the Windows network adapter connected to your smartphone (Phone Hotspot, Windows Hotspot, or shared Wi-Fi)."/>
+            <ComboBox Name="Adapters" Margin="0,0,0,10"/>
+            <WrapPanel Margin="0,0,0,16">
+              <Button Name="Refresh" Content="Refresh adapters"/>
+              <Button Name="Hotspot" Content="Windows hotspot settings"/>
+              <Button Name="Private" Content="Start private Wi-Fi"/>
+            </WrapPanel>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="Router-free Phone Hotspot workflow (recommended fallback)"/>
+                <TextBlock Style="{StaticResource Muted}" Text="1. Enable Mobile Hotspot on your Android phone.  2. Connect Windows Wi-Fi to that hotspot.  3. Click Refresh adapters and select the Wi-Fi adapter.  4. Return to Overview and click Find speakers."/>
+              </StackPanel>
+            </Border>
+
+            <Button Name="Manual" HorizontalAlignment="Left" Content="Show manual pairing details"/>
+            <TextBlock Name="Instructions" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+          </StackPanel>
+
+          <!-- 6. Diagnostics -->
+          <StackPanel Name="Metrics" Visibility="Collapsed">
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,8" Text="Runtime telemetry"/>
+                <TextBlock Name="DiagHostState" Style="{StaticResource Muted}" Text="Audio host: stopped"/>
+                <TextBlock Name="DiagBind" Style="{StaticResource Muted}" Margin="0,4,0,0" Text="Interface: none"/>
+                <TextBlock Name="Values" FontWeight="SemiBold" Margin="0,8,0,0" Text="Waiting for an authenticated stream."/>
+              </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Event log (sanitized)"/>
+            <TextBox Name="DiagLog" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="220" FontFamily="Consolas" FontSize="12"/>
+          </StackPanel>
+
+          <!-- 7. Settings & About -->
+          <StackPanel Name="Info" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Preferences"/>
+            <CheckBox Name="AutoApproveBox" IsChecked="True" Content="Automatically approve connection requests from trusted phones"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,18" Text="Close the window to keep SurroundLink running in the system tray. Use Exit in the tray menu to stop all audio helpers and exit cleanly."/>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="16">
+              <StackPanel>
+                <TextBlock FontSize="16" FontWeight="SemiBold" Text="SurroundLink by STC"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" Text="Version 0.2 (Windows Desktop x64) · Local-first proprietary wireless audio"/>
+                <TextBlock Style="{StaticResource Muted}" Text="© 2026 STC — Shardul Technologies Corporation. All rights reserved."/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0" Text="Bundled components retain their respective notices (notices\THIRD_PARTY_NOTICES.md and notices\OpenSSL.txt): CPython 3.11.9 embeddable runtime, OpenSSL 3 libraries, .NET Framework WPF, and Inno Setup."/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Footer Status Bar -->
+      <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#30383F" Padding="0,10,0,0" Margin="0,8,0,0">
+        <DockPanel>
+          <TextBlock Name="FooterRight" DockPanel.Dock="Right" Foreground="#9DA8B3" FontSize="12" Text="TCP 47832 · TLS 1.2+ · UDP 47834"/>
+          <TextBlock Name="State" Foreground="#7BD8BF" FontWeight="SemiBold" FontSize="13" Text="Ready"/>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

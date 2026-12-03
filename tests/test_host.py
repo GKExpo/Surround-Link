@@ -39,6 +39,62 @@ class Processing(unittest.TestCase):
             with self.assertRaises(host.argparse.ArgumentTypeError):
                 host.gain(bad)
 
+    def test_dsp_modes_and_mute_ramp(self):
+        stereo = struct.pack("<hh", 1000, -1000) * 480
+        mono_center = struct.pack("<hh", 1200, 1200) * 480
+
+        # Gaming keeps exact (L - R)/2 without filter attenuation
+        gaming = array.array("h", host.process_rear(stereo, "Gaming", 1.0, 1.0, host.DspState("Gaming"), rate=48000))
+        self.assertEqual(gaming[0], 1000)
+
+        # Mirror passes (L + R)/2 even for centered mono material
+        mirror = array.array("h", host.process_rear(mono_center, "Mirror", 0.0, 1.0, host.DspState("Mirror"), rate=48000))
+        self.assertEqual(mirror[0], 1200)
+
+        # Cinema and Music produce distinct filtered responses on high-frequency stereo side content
+        alt = struct.pack("<hhhh", 2000, -2000, -2000, 2000) * 120
+        cinema = host.process_rear(alt, "Cinema", 1.0, 1.0, host.DspState("Cinema"), rate=48000)
+        music = host.process_rear(alt, "Music", 1.0, 1.0, host.DspState("Music"), rate=48000)
+        anime = host.process_rear(alt, "Anime", 1.0, 1.0, host.DspState("Anime"), rate=48000)
+        self.assertNotEqual(cinema, music)
+        self.assertNotEqual(anime, music)
+
+        # Muting ramps down to silence
+        state = host.DspState("Gaming", muted=False)
+        host.process_rear(stereo, "Gaming", 1.0, 1.0, state, rate=48000)
+        state.set_muted(True)
+        ramped = array.array("h", host.process_rear(stereo, "Gaming", 1.0, 1.0, state, rate=48000))
+        self.assertGreater(abs(ramped[0]), abs(ramped[-1]))
+        self.assertEqual(ramped[-1], 0)
+
+    def test_chime_and_rms_and_desktop_commands(self):
+        state = host.DspState("Cinema")
+        args = SimpleNamespace(rear=0.75, intensity=0.8, delay=100)
+        stop_event = threading.Event()
+        self.assertTrue(host.apply_desktop_command("\ufeffMODE Mirror\n", args, state, stop_event))
+        self.assertEqual(state.mode, "Mirror")
+        self.assertTrue(host.apply_desktop_command("\ufeff0.400 0.700\n", args, state, stop_event))
+        self.assertAlmostEqual(args.rear, 0.4)
+        self.assertAlmostEqual(args.intensity, 0.7)
+        self.assertTrue(host.apply_desktop_command("MODE Anime", args, state, stop_event))
+        self.assertEqual(state.mode, "Anime")
+        self.assertTrue(host.apply_desktop_command("0.500 0.600", args, state, stop_event))
+        self.assertAlmostEqual(args.rear, 0.5)
+        self.assertAlmostEqual(args.intensity, 0.6)
+        self.assertTrue(host.apply_desktop_command("DELAY 140", args, state, stop_event))
+        self.assertEqual(args.delay, 140)
+        self.assertTrue(host.apply_desktop_command("MUTE 1", args, state, stop_event))
+        self.assertTrue(state.muted)
+        self.assertTrue(host.apply_desktop_command("MUTE 0", args, state, stop_event))
+        self.assertTrue(host.apply_desktop_command("TEST", args, state, stop_event))
+        self.assertTrue(state.has_chime())
+        silence = b"\x00" * (480 * 4)
+        host.process_rear(silence, state.mode, 1.0, 1.0, state, rate=48000)
+        chime_out = host.process_rear(silence, state.mode, 1.0, 1.0, state, rate=48000)
+        self.assertGreater(host.pcm_rms(chime_out), 0.05)
+        self.assertFalse(host.apply_desktop_command("STOP", args, state, stop_event))
+        self.assertTrue(stop_event.is_set())
+
 
 class Transport(unittest.TestCase):
     def test_tls_session_and_periodic_resync(self):
