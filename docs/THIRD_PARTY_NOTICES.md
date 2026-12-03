@@ -1,0 +1,3 @@
+# Distribution notices
+SurroundLink application code and original branding © 2026 STC — Shardul Technologies Corporation. Owner review of distribution terms is pending. The owner controls repository visibility.
+The Windows distribution includes the official CPython 3.11.9 embeddable x64 runtime with its LICENSE.txt, and Git for Windows' OpenSSL CLI and libraries with the accompanying OpenSSL license. Windows provides WPF and the .NET Framework. Inno Setup builds the per-user installer. Android uses the Android framework; Compose, Material 3 and AndroidX dependencies follow their upstream notices.

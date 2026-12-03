@@ -1,39 +1,39 @@
 # SurroundLink by STC
-Your devices. One immersive sound system.
+**Your devices. One immersive sound system.**
 
-Place an Android phone behind the listening position. Windows keeps the front sound on the laptop and sends the stereo difference signal to the phone. In the preferred setup, the laptop creates its own private wireless network. The December 2026 development build includes both applications. The Dell audio path has run locally. Windows-to-Galaxy pairing and acoustic alignment still require a hardware test.
+SurroundLink turns an Android smartphone placed behind the listener into an encrypted, local-network rear speaker for a Windows 11 laptop—requiring no cloud relay, accounts, or subscriptions.
 
-## Build on Windows
-Use Python 3.11, Git for Windows (includes OpenSSL), a 64-bit Windows machine with .NET Framework 4.8, JDK 17, Android SDK platform 35 and Build Tools 36.0.0. Run these commands from the repository root.
+## Current Development Status (v0.2)
+- **Windows 11 x64 (`SurroundLink.exe`):** Native WPF desktop app bundling CPython 3.11.9, OpenSSL 3, WASAPI capture (`Capture.exe`), and Wi-Fi Direct helper (`PrivateNetwork.exe`). Available as a portable ZIP (`SurroundLink-Windows-x64.zip`) and unsigned per-user installer (`SurroundLink-Setup-x64.exe`).
+- **Android (`SurroundLink-Android-debug.apk`):** Jetpack Compose Material 3 companion app with `Discoverable` mode, RSA-2048 connection approval, trusted computers, rear volume/mute, live delay calibration (`-200..+500 ms`), and background `mediaPlayback` foreground service.
+- **Verified on Dell G15 5530 + Samsung Galaxy A16 5G (`SM-A166P`):** Router-free Android Phone Hotspot discovery (`UDP 47834`), RSA approval & trusted auto-reconnect, `AndroidKeyStore` ticket decryption, `TLS 1.2+` pinned `SL01` streaming (`2200+` frames at `48 kHz`, `1.5–1.67 ms` clock probe RTT, `13–16 ms` jitter), screen-off service continuity, and concurrent laptop internet.
+- **Pending Owner Verification:** Human-ear audible playback confirmation, external-mic acoustic synchronization measurement, and Wi-Fi Direct testing when Windows Mobile Hotspot (`Local Area Connection* 4`) is off.
 
-~~~powershell
-.\windows\build.ps1
-.\android\build.ps1
+## Quick Start (Router-Free Phone Hotspot)
+1. Enable **Mobile Hotspot** on your Android smartphone and connect your Windows laptop to it.
+2. Open **SurroundLink** on Android and keep **Discoverable** enabled.
+3. Launch **SurroundLink.exe** on Windows (from the extracted portable ZIP or Start Menu).
+4. In **Overview**, click **Find speakers**, select your phone, and click **Connect**.
+5. Compare the 8-character verification code on both devices and tap **Approve**.
+6. Adjust **Rear volume**, **Surround intensity**, and sound profile (`Cinema`, `Anime`, `Music`, `Gaming`, or `Mirror` for path testing) in **Surround Studio**, and fine-tune timing in **Delay** on Android.
+
+## Build & Test from Source
+Requires Windows 11 x64 (.NET Framework 4.8), Python 3.11, Git for Windows (OpenSSL), JDK 17, Android SDK Platform 35 + Build Tools 36.0.0, Gradle 8.13, and Inno Setup 6 (for the installer).
+
+```powershell
+# Run automated tests
 python -m unittest discover -s tests -v
 .\tests\android-wire.ps1
-~~~
 
-The Android builder finds the standard SDK location or accepts the SDK directory with `-Sdk`. It creates a development signing key in the ignored build directory. Install the resulting APK on a USB-debugging-enabled, authorized test phone.
+# Build Windows app, portable ZIP, and per-user installer
+.\windows\package.ps1
 
-~~~powershell
-adb install -r android/build/SurroundLink-debug.apk
-~~~
+# Build Android debug APK and install over ADB
+.\android\build.ps1
+adb install -r android\build\SurroundLink-Android-debug.apk
+```
 
-## Play from the laptop
-1. Run `.\windows\start.ps1` on the laptop. Keep the window open. It starts the private network, prints its temporary Wi-Fi credentials and lists local adapter addresses. Select the IPv4 address of the active Wi-Fi Direct adapter.
-2. On the phone, open SurroundLink and enter the SSID, Wi-Fi password, laptop IPv4 address and pairing ticket. Tap **Join laptop private network** and accept Android's network prompt. Keep the receiver in the foreground.
-3. Play stereo media on Windows. Centered speech can produce very little rear signal. Listen with material that pans left or right. The phone reports sequence progress, late drops, jitter and AudioTrack underruns.
-4. Tap **Stop** on the phone to disconnect. Press Ctrl+C in the host window to stop sharing and release the private network. Restarting the host generates new credentials.
-
-For a controlled front/rear test, launch with a stereo 16-bit PCM WAV. The host schedules the front and rear streams from the same source timeline.
-
-~~~powershell
-.\windows\start.ps1 -Wav .\example.wav -Front 0.65 -Rear 0.5 -Intensity 0.8 -Delay 100
-~~~
-
-Front gain and front scheduling apply to WAV mode. In system-loopback mode the media application owns the front output. Use the phone's signed rear-delay adjustment to calibrate arrival at the listening position.
-
-## Fallbacks and troubleshooting
-Use `-Mode PhoneHotspot` after enabling the phone hotspot and joining it from the laptop. Use `-Mode LAN` when both devices share a network. In either case choose **Use current network / phone hotspot** on the phone. The session always uses the selected laptop address on TCP 47832. Check the adapter address again after changing networks. If Windows prompts for firewall access, restrict access to the intended local network. A failed private-network start is reported separately.
-
-See [environment and dependencies](docs/ENVIRONMENT.md), [protocol](docs/PROTOCOL.md), [hardware validation](docs/TESTING.md) and [feature status](PROJECT_STATUS.md). Start future development sessions with [AGENTS.md](AGENTS.md).
+## Documentation
+- [AI Handover](AI_HANDOVER.md) · [Context](AI_CONTEXT.md) · [Project Status](PROJECT_STATUS.md) · [Implementation Plan](IMPLEMENTATION_PLAN.md)
+- [Protocol (`SL01`)](docs/PROTOCOL.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing Guide](docs/TESTING.md) · [Takeover Spec](docs/ANTIGRAVITY_TAKEOVER_SPEC.md)
+- **Proprietary Notice:** Original SurroundLink source code and artwork © 2026 STC — Shardul Technologies Corporation. See [EULA Draft](docs/EULA_DRAFT.md) and [Third-Party Notices](docs/THIRD_PARTY_NOTICES.md).

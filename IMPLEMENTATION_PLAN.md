@@ -1,14 +1,20 @@
-# Development roadmap
-These gates follow the supplied Phase 0–4 brief. Later workstreams reflect the known security, verification and packaging scope. Reconcile their numbering and thresholds when the original full prompt is available.
+# SurroundLink by STC — Implementation Plan & Roadmap
 
-| Phase | Delivered | Acceptance gate / remaining work |
-|---|---|---|
-| 0 Initialization | Both source trees, offline build scripts, environment inventory, official remote, documented architecture | Confirm full original spec; create local and remote milestones from writable Git session |
-| 1 Wireless | WinRT GO publisher and listener, Android consent-based join, interface-bound sockets, fallback selection and TLS | Get Started, join the Galaxy without a router, verify authenticated traffic, stop/rejoin, confirm optional simultaneous internet. Test fallback modes separately |
-| 2 Real audio | WASAPI output capture, sequenced PCM frames, bounded queues, Android streaming AudioTrack, stop controls | Debug APK installed and launched on SM-A166P. Verify audible laptop media in each network mode. Exercise idle periods, device loss and restart |
-| 3 Distributed audio | Mid/side rear projection, mono output, gains, controlled stereo WAV front playback | Compare mono, panned and anti-phase clips at listening position. Verify independent levels on devices. Determine requirements for system-wide controlled routing |
-| 4 Synchronization | Clock probes, periodic resync, timestamps, jitter allowance, scheduled writes, playback-rate adjustment and manual calibration | Measure front/rear impulses and drift over time, measure CPU and underruns, refine using device presentation timestamps |
-| Security and resilience | Local credentials, explicit interface, certificate pin, temporary identities and receiver lifecycle | Test wrong pin, stale ticket, malformed frames, repeated disconnects and sustained load on device |
-| Packaging and release | Reproducible local debug build path | Validate on clean Windows installation, define release signing outside source, produce versioned installable artifacts after hardware acceptance |
+## Current Milestone
+**Milestone M2 (Desktop Packaging, Android Modernization & Phone Hotspot E2E) — Code & Hardware Telemetry Complete**  
+Remaining gate before M2 full sign-off: owner physical listening confirmation on Galaxy SM-A166P.
 
-Next implementation session starts with the private wireless gate. Keep LAN testing available as a second path to localize radio and audio failures. Record actual measurements before adopting latency or drop targets.
+## Completed Milestones
+- **M0 — Initialization & Core Signal Path (Codex):** `Capture.cs` (48 kHz WASAPI), `PrivateNetwork.cs`, `host.py` (`SL01` TLS + PCM), `front.py` (waveOut), `Wire.java`, `Receiver.java`, initial `MainActivity.java`, unit tests, and initial GitHub publication (`aaf5cb9`).
+- **M1 — Interrupted Desktop Shell & Compose Scaffolding (Codex):** Initial WPF `Shell.xaml`/`Desktop.cs`/`Pairing.cs`/`package.ps1`/`setup.iss`, Gradle 8.13 + Material 3 Compose setup, `Nearby.java`, and `SpeakerService.java`.
+- **M2 — Takeover Completion, Modernization & Cross-Device E2E (Antigravity):**
+  - Completed Windows DSP modes, gain ramping, test chime, RMS metering, clean shutdown, UTF-8 BOM stdin fix, DPAPI `TrustedStore.cs`, gateway-unicast discovery, and polished dark WPF UI.
+  - Completed Jetpack Compose Material 3 Android app (`MainActivity.kt`, `TrustedComputers.kt`, adaptive icons, `AndroidKeyStore` OAEP fix, `SpeakerService` wake/Wi-Fi locks & audio focus).
+  - Verified independent portable Windows runtime, all 9 Python tests, Java wire tests, visual screenshots on both platforms, and live Phone Hotspot discovery, approval, trusted auto-reconnect, 2200+ frame encrypted PCM streaming, screen-off continuity, and concurrent internet on Dell G15 + Galaxy SM-A166P.
+
+## Remaining Tasks (Priority Order)
+1. **Owner Audible & Acoustic Check (P0):** Play media / `Test rear chime` with owner listening to verify audible Galaxy rear speaker output and subjective front/rear balance.
+2. **Wi-Fi Direct / LAN Verification (P1):** Test `PrivateNetwork.exe` with Windows Mobile Hotspot (`Local Area Connection* 4`) turned off, and verify ordinary same-router LAN mode independently.
+3. **Acoustic Synchronization Measurement (P1):** Record paired front/rear test impulses in `--wav` mode with an external microphone to measure actual speaker arrival offset and long-session drift.
+4. **Installer & Interactive GUI Walkthrough (P1):** Test `SurroundLink-Setup-x64.exe` install/uninstall and drive an interactive `SurroundLink.exe` GUI session against the Galaxy.
+5. **System-Wide Controlled Front Delay & Signing (P2 / Future):** Evaluate signed virtual audio endpoint architecture (requires owner driver-signing decision) and commercial Authenticode / Android release signing keys.
