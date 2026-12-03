@@ -35,6 +35,19 @@ public class SpeakerService extends Service {
         final long frames;
         final int lateDrops;
         final int underruns;
+        final double underrunsPerMin;
+        final long overflows;
+        final long concealedFrames;
+        final int bufferOccupancyMs;
+        final int targetBufferMs;
+        final int audioTrackBufferMs;
+        final int driftPpm;
+        final double playbackRate;
+        final int requestedDelayMs;
+        final int effectiveDelayMs;
+        final boolean adjusting;
+        final boolean clamped;
+        final String stabilityLabel;
         final float peak;
         final float gain;
         final boolean muted;
@@ -42,7 +55,11 @@ public class SpeakerService extends Service {
 
         Snapshot(boolean active, String host, String hostFingerprint, String hostIp, String phase,
                  String statusText, int sampleRate, double rttMs, long clockOffsetUs, int jitterMs,
-                 long frames, int lateDrops, int underruns, float peak, float gain, boolean muted, int trimMs) {
+                 long frames, int lateDrops, int underruns, double underrunsPerMin, long overflows,
+                 long concealedFrames, int bufferOccupancyMs, int targetBufferMs, int audioTrackBufferMs,
+                 int driftPpm, double playbackRate, int requestedDelayMs, int effectiveDelayMs,
+                 boolean adjusting, boolean clamped, String stabilityLabel,
+                 float peak, float gain, boolean muted, int trimMs) {
             this.active = active;
             this.host = host;
             this.hostFingerprint = hostFingerprint;
@@ -56,6 +73,19 @@ public class SpeakerService extends Service {
             this.frames = frames;
             this.lateDrops = lateDrops;
             this.underruns = underruns;
+            this.underrunsPerMin = underrunsPerMin;
+            this.overflows = overflows;
+            this.concealedFrames = concealedFrames;
+            this.bufferOccupancyMs = bufferOccupancyMs;
+            this.targetBufferMs = targetBufferMs;
+            this.audioTrackBufferMs = audioTrackBufferMs;
+            this.driftPpm = driftPpm;
+            this.playbackRate = playbackRate;
+            this.requestedDelayMs = requestedDelayMs;
+            this.effectiveDelayMs = effectiveDelayMs;
+            this.adjusting = adjusting;
+            this.clamped = clamped;
+            this.stabilityLabel = stabilityLabel;
             this.peak = peak;
             this.gain = gain;
             this.muted = muted;
@@ -69,12 +99,15 @@ public class SpeakerService extends Service {
 
     static volatile Network pendingNetwork;
     static volatile Listener listener;
+    static volatile StabilityProfile stabilityProfile = StabilityProfile.AUTOMATIC;
     static volatile String state = "Ready", host = "", hostFingerprint = "", hostIp = "", phase = "Idle";
-    static volatile boolean active, muted;
+    static volatile boolean active, muted, adjusting, clamped;
     static volatile float gain = 0.75f, peak;
     static volatile int trim, sampleRate, jitterMs, lateDrops, underruns;
-    static volatile double rttMs;
-    static volatile long clockOffsetUs, frames;
+    static volatile int bufferOccupancyMs, targetBufferMs = 80, audioTrackBufferMs, driftPpm;
+    static volatile int requestedDelayMs, effectiveDelayMs;
+    static volatile double rttMs, underrunsPerMin, playbackRate = 1.0;
+    static volatile long clockOffsetUs, frames, overflows, concealedFrames;
 
     private static volatile SpeakerService instance;
 
@@ -90,6 +123,9 @@ public class SpeakerService extends Service {
     static Snapshot snapshot() {
         return new Snapshot(active, host, hostFingerprint, hostIp, phase, state,
                 sampleRate, rttMs, clockOffsetUs, jitterMs, frames, lateDrops, underruns,
+                underrunsPerMin, overflows, concealedFrames, bufferOccupancyMs, targetBufferMs,
+                audioTrackBufferMs, driftPpm, playbackRate, requestedDelayMs, effectiveDelayMs,
+                adjusting, clamped, stabilityProfile.label,
                 peak, gain, muted, trim);
     }
 
@@ -112,10 +148,20 @@ public class SpeakerService extends Service {
     }
 
     static void updateTrim(int newTrimMs) {
-        trim = Math.max(-200, Math.min(500, newTrimMs));
+        trim = Math.max(-500, Math.min(500, newTrimMs));
+        requestedDelayMs = trim;
         SpeakerService svc = instance;
         if (svc != null && svc.receiver != null) {
             svc.receiver.setTrimMs(trim);
+        }
+        notifyListener();
+    }
+
+    static void updateStabilityProfile(StabilityProfile profile) {
+        stabilityProfile = profile == null ? StabilityProfile.AUTOMATIC : profile;
+        SpeakerService svc = instance;
+        if (svc != null && svc.receiver != null) {
+            svc.receiver.setStabilityProfile(stabilityProfile);
         }
         notifyListener();
     }
@@ -267,6 +313,18 @@ public class SpeakerService extends Service {
         frames = 0;
         lateDrops = 0;
         underruns = 0;
+        underrunsPerMin = 0;
+        overflows = 0;
+        concealedFrames = 0;
+        bufferOccupancyMs = 0;
+        targetBufferMs = stabilityProfile.initialTargetMs;
+        audioTrackBufferMs = 0;
+        driftPpm = 0;
+        playbackRate = 1.0;
+        requestedDelayMs = trim;
+        effectiveDelayMs = trim;
+        adjusting = false;
+        clamped = false;
         peak = 0f;
         active = true;
 
@@ -293,25 +351,38 @@ public class SpeakerService extends Service {
                                 notifyListener();
                             }
                         },
-                        (p, rate, rtt, offset, jitter, frm, drops, und, rms) -> {
+                        s -> {
                             if (session == generation) {
-                                boolean phaseChanged = !p.equals(phase);
-                                phase = p;
-                                sampleRate = rate;
-                                rttMs = rtt;
-                                clockOffsetUs = offset;
-                                jitterMs = jitter;
-                                frames = frm;
-                                lateDrops = drops;
-                                underruns = und;
-                                peak = rms;
+                                boolean phaseChanged = !s.phase.equals(phase);
+                                phase = s.phase;
+                                sampleRate = s.sampleRate;
+                                rttMs = s.rttMs;
+                                clockOffsetUs = s.clockOffsetUs;
+                                jitterMs = s.jitterMs;
+                                frames = s.frames;
+                                lateDrops = s.lateDrops;
+                                underruns = s.underruns;
+                                underrunsPerMin = s.underrunsPerMin;
+                                overflows = s.overflows;
+                                concealedFrames = s.concealedFrames;
+                                bufferOccupancyMs = s.bufferOccupancyMs;
+                                targetBufferMs = s.targetBufferMs;
+                                audioTrackBufferMs = s.audioTrackBufferMs;
+                                driftPpm = s.driftPpm;
+                                playbackRate = s.playbackRate;
+                                requestedDelayMs = s.requestedDelayMs;
+                                effectiveDelayMs = s.effectiveDelayMs;
+                                adjusting = s.adjusting;
+                                clamped = s.clamped;
+                                peak = s.rmsLevel;
                                 if (phaseChanged) updateNotification();
                                 notifyListener();
                             }
                         },
                         trim,
                         gain,
-                        muted
+                        muted,
+                        stabilityProfile
                 );
                 synchronized (this) {
                     if (session != generation) {
@@ -350,7 +421,8 @@ public class SpeakerService extends Service {
         peak = 0f;
         if (!"Error".equals(phase)) {
             phase = "Idle";
-            if (state.startsWith("Playing") || state.startsWith("Paired") || state.startsWith("Connecting")) {
+            if (state.startsWith("Playing") || state.startsWith("Paired") || state.startsWith("Connecting")
+                    || state.startsWith("Prebuffering") || state.startsWith("Adjusting")) {
                 state = "Disconnected";
             }
         }

@@ -22,7 +22,8 @@ if(!(Test-Path $zip)){Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/
 Expand-Archive -LiteralPath $zip -DestinationPath "$app\runtime" -Force
 Add-Content "$app\runtime\python311._pth" '..\engine'
 Copy-Item "$PSScriptRoot\..\docs\THIRD_PARTY_NOTICES.md" "$app\notices" -Force
-Compress-Archive -Path "$app\*" -DestinationPath "$dist\SurroundLink-Windows-x64.zip" -Force
+& python -c "import os, zipfile; root=r'$app'; z=zipfile.ZipFile(r'$dist\SurroundLink-Windows-x64.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(dp,f), os.path.relpath(os.path.join(dp,f), root)) for dp,_,fs in os.walk(root) for f in fs]; z.close()"
+if($LASTEXITCODE){throw 'ZIP build failed'}
 $iscc=(Get-Command iscc -ErrorAction SilentlyContinue).Source
 if(!$iscc){$iscc="$env:USERPROFILE\AppData\Local\Programs\Inno Setup 6\ISCC.exe"}
 & $iscc /Q "$PSScriptRoot\desktop\setup.iss"

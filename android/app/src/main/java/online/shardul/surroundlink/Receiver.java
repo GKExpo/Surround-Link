@@ -4,6 +4,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.net.Network;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Base64;
 import java.io.BufferedInputStream;
@@ -30,36 +31,94 @@ final class Receiver implements AutoCloseable {
         void show(String message);
     }
 
+    static final class Stats {
+        final String phase;
+        final int sampleRate;
+        final double rttMs;
+        final long clockOffsetUs;
+        final int jitterMs;
+        final long frames;
+        final int lateDrops;
+        final int underruns;
+        final double underrunsPerMin;
+        final long overflows;
+        final long concealedFrames;
+        final int bufferOccupancyMs;
+        final int targetBufferMs;
+        final int audioTrackBufferMs;
+        final int driftPpm;
+        final double playbackRate;
+        final int requestedDelayMs;
+        final int effectiveDelayMs;
+        final boolean adjusting;
+        final boolean clamped;
+        final String stabilityLabel;
+        final float rmsLevel;
+
+        Stats(String phase, int sampleRate, double rttMs, long clockOffsetUs, int jitterMs,
+              long frames, int lateDrops, int underruns, double underrunsPerMin, long overflows,
+              long concealedFrames, int bufferOccupancyMs, int targetBufferMs, int audioTrackBufferMs,
+              int driftPpm, double playbackRate, int requestedDelayMs, int effectiveDelayMs,
+              boolean adjusting, boolean clamped, String stabilityLabel, float rmsLevel) {
+            this.phase = phase;
+            this.sampleRate = sampleRate;
+            this.rttMs = rttMs;
+            this.clockOffsetUs = clockOffsetUs;
+            this.jitterMs = jitterMs;
+            this.frames = frames;
+            this.lateDrops = lateDrops;
+            this.underruns = underruns;
+            this.underrunsPerMin = underrunsPerMin;
+            this.overflows = overflows;
+            this.concealedFrames = concealedFrames;
+            this.bufferOccupancyMs = bufferOccupancyMs;
+            this.targetBufferMs = targetBufferMs;
+            this.audioTrackBufferMs = audioTrackBufferMs;
+            this.driftPpm = driftPpm;
+            this.playbackRate = playbackRate;
+            this.requestedDelayMs = requestedDelayMs;
+            this.effectiveDelayMs = effectiveDelayMs;
+            this.adjusting = adjusting;
+            this.clamped = clamped;
+            this.stabilityLabel = stabilityLabel;
+            this.rmsLevel = rmsLevel;
+        }
+    }
+
     interface TelemetryListener {
-        void onTelemetry(String phase, int rate, double rttMs, long offsetUs, int jitterMs,
-                         long frames, int lateDrops, int underruns, float rmsLevel);
+        void onTelemetry(Stats stats);
     }
 
     private final Socket raw;
     private final Status status;
     private final TelemetryListener telemetry;
+    private final DelayController controller;
     private volatile boolean stopped;
-    private volatile int liveTrimMs;
+    private volatile boolean eofReached;
     private volatile float liveVolume = 0.75f;
     private volatile boolean liveMuted;
     private volatile AudioTrack activeTrack;
 
     Receiver(Network network, Status status) throws IOException {
-        this(network, status, null, 0, 0.75f, false);
+        this(network, status, null, 0, 0.75f, false, StabilityProfile.AUTOMATIC);
     }
 
     Receiver(Network network, Status status, TelemetryListener telemetry,
-             int trimMs, float volume, boolean muted) throws IOException {
+             int trimMs, float volume, boolean muted, StabilityProfile profile) throws IOException {
         this.status = status;
         this.telemetry = telemetry;
-        this.liveTrimMs = trimMs;
         this.liveVolume = volume;
         this.liveMuted = muted;
-        raw = network == null ? new Socket() : network.getSocketFactory().createSocket();
+        this.controller = new DelayController(profile, trimMs, false);
+        this.raw = network == null ? new Socket() : network.getSocketFactory().createSocket();
     }
 
     void setTrimMs(int trimMs) {
-        this.liveTrimMs = trimMs;
+        controller.setRequestedDelayMs(trimMs);
+    }
+
+    void setStabilityProfile(StabilityProfile profile) {
+        controller.setStabilityProfile(profile);
     }
 
     void setVolume(float volume, boolean muted) {
@@ -109,38 +168,46 @@ final class Receiver implements AutoCloseable {
         return ctx.getSocketFactory();
     }
 
-    private void emit(String phase, int rate, double rttMs, long offsetUs, int jitterMs,
-                      long frames, int lateDrops, int underruns, float rms) {
-        if (telemetry != null) {
-            telemetry.onTelemetry(phase, rate, rttMs, offsetUs, jitterMs, frames, lateDrops, underruns, rms);
-        }
+    private void emitPhase(String phase, int rate, double rttMs, long offsetUs, int jitterMs,
+                           long frames, int underruns, double undPerMin, long overflows,
+                           long concealed, int occMs, int targetMs, int trackBufMs, float rms) {
+        if (telemetry == null) return;
+        telemetry.onTelemetry(new Stats(
+                phase, rate, rttMs, offsetUs, jitterMs, frames, 0, underruns, undPerMin,
+                overflows, concealed, occMs, targetMs, trackBufMs,
+                controller.getDriftPpm(), controller.getPlaybackRate(),
+                controller.getRequestedDelayMs(), controller.getEffectiveDelayMs(),
+                controller.isAdjusting(), controller.isClamped(),
+                controller.getProfile().label, rms));
     }
 
     void run(String host, String ticket, int trimMs) throws Exception {
-        this.liveTrimMs = trimMs;
+        controller.setRequestedDelayMs(trimMs);
         byte[] key = Base64.decode(ticket.trim(), Base64.URL_SAFE);
         if (key.length != 48) throw new IOException("Invalid pairing ticket");
-        emit("Connecting", 0, 0, 0, 0, 0, 0, 0, 0f);
+        emitPhase("Connecting", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, controller.getTargetBufferMs(), 0, 0f);
         raw.connect(new InetSocketAddress(host, 47832), 5000);
         raw.setSoTimeout(6000);
         raw.setTcpNoDelay(true);
-        emit("Authenticating", 0, 0, 0, 0, 0, 0, 0, 0f);
+        emitPhase("Authenticating", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, controller.getTargetBufferMs(), 0, 0f);
         try (SSLSocket tls = (SSLSocket) pinned(Arrays.copyOf(key, 32)).createSocket(raw, host, 47832, true)) {
             tls.startHandshake();
-            DataInputStream in = new DataInputStream(new BufferedInputStream(tls.getInputStream(), 8192));
+            DataInputStream in = new DataInputStream(new BufferedInputStream(tls.getInputStream(), 16384));
             DataOutputStream out = new DataOutputStream(tls.getOutputStream());
             out.writeBytes("SL01");
             out.write(key, 32, 16);
             if (in.readUnsignedShort() != 0x4f4b) throw new IOException("Pairing rejected");
-            emit("Synchronizing", 0, 0, 0, 0, 0, 0, 0, 0f);
+            emitPhase("Synchronizing", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, controller.getTargetBufferMs(), 0, 0f);
             long[] clock = probe(in, out);
+            controller.updateClockProbe(clock[0], clock[1]);
             int rate = in.readInt();
             if (rate < 8000 || rate > 192000) throw new IOException("Bad sample rate");
             double rttMs = clock[1] / 1000.0;
             status.show("Paired · " + rate + " Hz · clock probe RTT " + rttMs + " ms");
-            emit("Buffering", rate, rttMs, clock[0], 0, 0, 0, 0, 0f);
+            emitPhase("Prebuffering", rate, rttMs, controller.getFilteredClockOffsetUs(), 0,
+                    0, 0, 0, 0, 0, 0, controller.getTargetBufferMs(), 0, 0f);
             raw.setSoTimeout(0);
-            play(in, out, rate, clock[0], rttMs);
+            streamDecoupled(in, out, rate, rttMs);
         } finally {
             close();
         }
@@ -161,105 +228,194 @@ final class Receiver implements AutoCloseable {
         return new long[]{offset, best};
     }
 
-    private static float computeRms(byte[] pcm, int size) {
-        if (size < 2) return 0f;
+    private static float computeRms(short[] samples, int count) {
+        if (count <= 0) return 0f;
         long sumSq = 0;
-        int samples = size / 2;
-        for (int i = 0; i + 1 < size; i += 2) {
-            short s = (short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8));
+        for (int i = 0; i < count; i++) {
+            int s = samples[i];
             sumSq += (long) s * s;
         }
-        double rms = Math.sqrt((double) sumSq / samples) / 32768.0;
+        double rms = Math.sqrt((double) sumSq / count) / 32768.0;
         return (float) Math.min(1.0, rms);
     }
 
-    private void play(DataInputStream in, DataOutputStream out, int rate, long offset, double rttMs) throws IOException {
-        int channel = AudioFormat.CHANNEL_OUT_MONO, encoding = AudioFormat.ENCODING_PCM_16BIT;
-        int min = AudioTrack.getMinBufferSize(rate, channel, encoding);
-        if (min <= 0) throw new IOException("AudioTrack cannot play this sample rate");
-        AudioTrack track = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(channel).setEncoding(encoding).build())
-                .setBufferSizeInBytes(Math.max(min, rate / 5)).setTransferMode(AudioTrack.MODE_STREAM).build();
-        activeTrack = track;
-        track.setVolume(liveMuted ? 0f : liveVolume);
-        long written = 0, previousArrival = 0, previousTarget = 0;
-        int expected = 0, discarded = 0;
-        double jitter = 0;
-        long lastSync = us();
-        byte[] pcm = new byte[rate / 50 + 2];
+    private void streamDecoupled(DataInputStream in, DataOutputStream out, int rate, double initialRttMs) throws Exception {
+        final PcmRingBuffer ringBuffer = new PcmRingBuffer(rate, 2000);
+        final int initialTargetSamples = (int) ((long) rate * controller.getTargetBufferMs() / 1000L);
+        ringBuffer.setPrebufferGoalSamples(initialTargetSamples);
+
+        final double[] liveRttMs = {initialRttMs};
+        final long[] liveFrames = {0};
+        final int[] liveUnderruns = {0};
+        final Throwable[] workerError = {null};
+        final long startTimeMs = SystemClock.elapsedRealtime();
+
+        Thread playbackThread = new Thread(() -> {
+            try {
+                runPlaybackWorker(ringBuffer, rate, startTimeMs, liveRttMs, liveFrames, liveUnderruns);
+            } catch (Throwable t) {
+                workerError[0] = t;
+                close();
+            }
+        }, "surround-audio-out");
+        playbackThread.start();
+
+        int expected = 0;
+        long previousArrival = 0;
+        long previousPacketTarget = 0;
+        double jitterUs = 0;
+        byte[] rxBuf = new byte[rate / 25 + 64]; // Preallocated network frame buffer
+
         try {
-            track.play();
             while (!stopped) {
-                Wire packet = Wire.read(in, expected, pcm.length);
+                Wire packet = Wire.read(in, expected, rxBuf.length);
                 if (packet == null) {
-                    long deadline = us() + 500000;
-                    while (!stopped && us() < deadline && Integer.toUnsignedLong(track.getPlaybackHeadPosition()) < written) {
-                        LockSupport.parkNanos(2000000);
-                    }
-                    return;
+                    eofReached = true;
+                    break;
                 }
                 int seq = packet.sequence;
-                long target = packet.target + offset + liveTrimMs * 1000L;
                 int size = packet.size;
                 if (size == 0) {
                     long[] clock = probe(in, out);
-                    long syncTime = us();
-                    if (clock[1] < 30000) {
-                        double skew = (double) (clock[0] - offset) / Math.max(1, syncTime - lastSync);
-                        float speed = (float) (1 - Math.max(-0.002, Math.min(0.002, skew)));
-                        track.setPlaybackParams(track.getPlaybackParams().setSpeed(speed));
-                        offset = clock[0];
-                        rttMs = clock[1] / 1000.0;
-                        lastSync = syncTime;
-                    }
-                    emit("Buffering", rate, rttMs, offset, (int) Math.round(jitter / 1000.0),
-                            Integer.toUnsignedLong(seq), discarded, track.getUnderrunCount(), 0f);
+                    controller.updateClockProbe(clock[0], clock[1]);
+                    liveRttMs[0] = clock[1] / 1000.0;
                     continue;
                 }
                 expected++;
-                in.readFully(pcm, 0, size);
+                in.readFully(rxBuf, 0, size);
                 long arrival = us();
                 if (previousArrival != 0) {
-                    long variation = Math.abs((arrival - previousArrival) - (target - previousTarget));
-                    jitter += (Math.min(variation, 50000) - jitter) / 16;
+                    long expectedSpacing = packet.target - previousPacketTarget;
+                    if (expectedSpacing > 0 && expectedSpacing < 100000) {
+                        long variation = Math.abs((arrival - previousArrival) - expectedSpacing);
+                        jitterUs += (Math.min(variation, 60000) - jitterUs) / 16.0;
+                    }
                 }
                 previousArrival = arrival;
-                previousTarget = target;
-                target += Math.min(40000, (long) (2 * jitter));
-                long queued = Math.max(0, written - Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
-                long wait = target - arrival - queued * 1000000 / rate;
-                if (wait > 1000000) throw new IOException("Invalid presentation time");
-                if (wait < -100000) {
-                    discarded++;
-                    continue;
+                previousPacketTarget = packet.target;
+
+                controller.recordNetworkTiming(jitterUs / 1000.0, liveUnderruns[0], SystemClock.elapsedRealtime());
+                int maxSamples = (int) ((long) rate * controller.getMaxAllowedBufferMs() / 1000L);
+                ringBuffer.writeLittleEndianPcm16(rxBuf, size, maxSamples);
+                liveFrames[0] = Integer.toUnsignedLong(seq) + 1L;
+            }
+        } finally {
+            eofReached = true;
+            playbackThread.join(1500);
+            if (workerError[0] instanceof Exception) {
+                throw (Exception) workerError[0];
+            }
+        }
+    }
+
+    private void runPlaybackWorker(PcmRingBuffer ringBuffer, int rate, long startTimeMs,
+                                   double[] liveRttMs, long[] liveFrames, int[] liveUnderruns) throws IOException {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        } catch (Exception ignored) {
+        }
+
+        int channel = AudioFormat.CHANNEL_OUT_MONO;
+        int encoding = AudioFormat.ENCODING_PCM_16BIT;
+        int minBytes = AudioTrack.getMinBufferSize(rate, channel, encoding);
+        if (minBytes <= 0) throw new IOException("AudioTrack cannot play this sample rate");
+        int trackBufferBytes = Math.max(minBytes * 2, rate / 5); // >= 100 ms at 48 kHz mono
+
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setSampleRate(rate)
+                        .setChannelMask(channel)
+                        .setEncoding(encoding)
+                        .build())
+                .setBufferSizeInBytes(trackBufferBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+
+        activeTrack = track;
+        track.setVolume(liveMuted ? 0f : liveVolume);
+        int trackBufferMs = (int) Math.round(track.getBufferSizeInFrames() * 1000.0 / rate);
+
+        int blockSamples = Math.max(80, rate / 100); // 10 ms output block
+        short[] outBlock = new short[blockSamples];
+        long tickCount = 0;
+
+        try {
+            // Initial prebuffer before starting AudioTrack so startup avoids immediate underruns.
+            while (!stopped && !eofReached) {
+                int targetSamples = (int) ((long) rate * controller.getDesiredTargetBufferMs() / 1000L);
+                ringBuffer.setPrebufferGoalSamples(targetSamples);
+                if (ringBuffer.getAvailableSamples() >= targetSamples) break;
+                emitPhase("Prebuffering", rate, liveRttMs[0], controller.getFilteredClockOffsetUs(),
+                        (int) Math.round(controller.getSmoothedJitterMs()), liveFrames[0],
+                        0, 0.0, ringBuffer.getOverflowSamples() / blockSamples,
+                        ringBuffer.getConcealedFrames(), ringBuffer.getAvailableMs(),
+                        controller.getTargetBufferMs(), trackBufferMs, 0f);
+                LockSupport.parkNanos(5_000_000L);
+            }
+
+            if (stopped) return;
+            track.play();
+
+            while (!stopped) {
+                if (eofReached && ringBuffer.getAvailableSamples() < blockSamples) {
+                    break;
                 }
-                while (wait > 0 && !stopped) {
-                    LockSupport.parkNanos(Math.min(wait, 10000) * 1000);
-                    wait = target - us() - queued * 1000000 / rate;
+
+                int desiredSamples = (int) ((long) rate * controller.getDesiredTargetBufferMs() / 1000L);
+                ringBuffer.setPrebufferGoalSamples(desiredSamples);
+                if (controller.consumePendingReanchor()) {
+                    ringBuffer.reanchorTo(desiredSamples);
                 }
+
+                double ratio = controller.tick(ringBuffer.getAvailableMs(), 10);
+                boolean realAudio = ringBuffer.readResampled(outBlock, blockSamples, ratio);
+
                 int pos = 0;
-                while (pos < size && !stopped) {
-                    int n = track.write(pcm, pos, size - pos, AudioTrack.WRITE_BLOCKING);
-                    if (n <= 0) throw new IOException("AudioTrack write failed: " + n);
-                    pos += n;
+                while (pos < blockSamples && !stopped) {
+                    int n = track.write(outBlock, pos, blockSamples - pos, AudioTrack.WRITE_BLOCKING);
+                    if (n < 0) throw new IOException("AudioTrack write failed: " + n);
+                    if (n == 0) {
+                        LockSupport.parkNanos(2_000_000L);
+                    } else {
+                        pos += n;
+                    }
                 }
-                written += pos / 2;
-                float rms = computeRms(pcm, size);
-                if (seq % 10 == 0) {
-                    emit("Playing", rate, rttMs, offset, (int) Math.round(jitter / 1000.0),
-                            Integer.toUnsignedLong(seq), discarded, track.getUnderrunCount(), rms);
-                }
-                if (seq % 100 == 0) {
-                    status.show("Playing · frame " + Integer.toUnsignedLong(seq) + " · jitter " +
-                            Math.round(jitter / 1000) + " ms · late drops " + discarded +
-                            " · underruns " + track.getUnderrunCount());
+
+                tickCount++;
+                int und = track.getUnderrunCount();
+                liveUnderruns[0] = und;
+
+                if (tickCount % 10 == 0) {
+                    float rms = realAudio ? computeRms(outBlock, blockSamples) : 0f;
+                    double elapsedMin = Math.max(1.0 / 60.0, (SystemClock.elapsedRealtime() - startTimeMs) / 60000.0);
+                    double undPerMin = und / elapsedMin;
+                    String phase = controller.isAdjusting()
+                            ? "Adjusting synchronization"
+                            : (ringBuffer.isPrebuffering() ? "Prebuffering" : "Playing");
+                    int occMs = ringBuffer.getAvailableMs();
+                    int targetMs = controller.getTargetBufferMs();
+                    long overflows = ringBuffer.getOverflowSamples() / blockSamples;
+                    long concealed = ringBuffer.getConcealedFrames();
+                    emitPhase(phase, rate, liveRttMs[0], controller.getFilteredClockOffsetUs(),
+                            (int) Math.round(controller.getSmoothedJitterMs()), liveFrames[0],
+                            und, undPerMin, overflows, concealed, occMs, targetMs, trackBufferMs, rms);
+                    if (tickCount % 100 == 0) {
+                        status.show(phase + " · buf " + occMs + "/" + targetMs + " ms · jitter "
+                                + Math.round(controller.getSmoothedJitterMs()) + " ms · underruns " + und);
+                    }
                 }
             }
         } finally {
             activeTrack = null;
-            track.pause();
-            track.flush();
+            try {
+                track.pause();
+                track.flush();
+            } catch (IllegalStateException ignored) {
+            }
             track.release();
         }
     }

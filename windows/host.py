@@ -228,7 +228,7 @@ def source(args, stop_event=None):
         proc = subprocess.Popen([ROOT / "build/Capture.exe"], stdout=subprocess.PIPE)
         try:
             rate, = struct.unpack("<I", read_exact(proc.stdout, 4))
-            chunks = queue.Queue(maxsize=6)
+            chunks = queue.Queue(maxsize=12)
             closed = threading.Event()
 
             def pump():
@@ -316,6 +316,9 @@ def session(conn, token, args, dsp=None, stop_event=None):
                 print(f"STREAM {rate} Hz · authenticated · {dsp.mode}", flush=True)
             seq = 0
             origin = now()
+            loopback_origin = None
+            loopback_seq = 0
+            last_wall = 0
             while not (stop_event and stop_event.is_set()):
                 if dsp.has_chime() and not args.wav:
                     stereo = read(frames, timeout=0.01) if "timeout" in read.__code__.co_varnames else read(frames)
@@ -324,6 +327,7 @@ def session(conn, token, args, dsp=None, stop_event=None):
                 else:
                     stereo = read(frames)
                 if stereo is None:
+                    loopback_origin = None
                     if desktop and seq % 10 == 0:
                         print("LEVEL 0.000 0.000", flush=True)
                     # Authenticate liveness during WASAPI silence, including phone Stop.
@@ -337,16 +341,29 @@ def session(conn, token, args, dsp=None, stop_event=None):
                     if front:
                         front.drain()
                     return
-                timestamp = origin + seq * frames * 1000000 // rate if front else now()
+                frame_us = frames * 1000000 // rate
+                wall = now()
                 if front:
-                    time.sleep(max(0, (timestamp - now()) / 1e6))
+                    timestamp = origin + seq * frame_us
+                    time.sleep(max(0, (timestamp - wall) / 1e6))
+                    base_us = 100000
+                    front_target = timestamp + base_us + (max(0, -args.delay) * 1000)
+                    rear_target = timestamp + base_us + (max(0, args.delay) * 1000)
+                else:
+                    if loopback_origin is None or (wall - last_wall) > 150000:
+                        loopback_origin = wall - frame_us
+                        loopback_seq = 0
+                    else:
+                        loopback_seq += 1
+                    last_wall = wall
+                    timestamp = loopback_origin + loopback_seq * frame_us
+                    rear_target = timestamp + max(0, args.delay) * 1000
                 with dsp.lock:
                     mode = dsp.mode
                 pcm = process_rear(stereo, mode, args.intensity, args.rear, dsp, rate=rate)
-                delay_us = args.delay * 1000
-                stream.write(HEADER.pack(seq & 0xffffffff, timestamp + delay_us, len(pcm)) + pcm)
+                stream.write(HEADER.pack(seq & 0xffffffff, rear_target, len(pcm)) + pcm)
                 if front:
-                    front.enqueue(stereo, args.front, timestamp + delay_us)
+                    front.enqueue(stereo, args.front, front_target)
                 seq += 1
                 if desktop and seq % 10 == 0:
                     f_rms = pcm_rms(stereo)
@@ -390,7 +407,7 @@ def apply_desktop_command(line, args, dsp, stop_event, server_ref=None, active_c
     elif cmd == "DELAY" and len(parts) == 2:
         try:
             d = int(parts[1])
-            if 0 <= d <= 500:
+            if -500 <= d <= 500:
                 args.delay = d
         except ValueError:
             pass
@@ -410,7 +427,7 @@ def main():
     p.add_argument("--wav", help="Controlled playback of stereo PCM16 WAV. Default: live system loopback")
     for channel in ("front", "rear", "intensity"):
         p.add_argument("--" + channel, type=gain, default=1)
-    p.add_argument("--delay", type=int, choices=range(0, 501), metavar="0..500", default=100)
+    p.add_argument("--delay", type=int, choices=range(-500, 501), metavar="-500..500", default=100)
     p.add_argument("--mode", choices=DSP_MODES, default="Cinema")
     p.add_argument("--desktop", action="store_true")
     args = p.parse_args()

@@ -83,6 +83,8 @@ class Processing(unittest.TestCase):
         self.assertAlmostEqual(args.intensity, 0.6)
         self.assertTrue(host.apply_desktop_command("DELAY 140", args, state, stop_event))
         self.assertEqual(args.delay, 140)
+        self.assertTrue(host.apply_desktop_command("DELAY -250", args, state, stop_event))
+        self.assertEqual(args.delay, -250)
         self.assertTrue(host.apply_desktop_command("MUTE 1", args, state, stop_event))
         self.assertTrue(state.muted)
         self.assertTrue(host.apply_desktop_command("MUTE 0", args, state, stop_event))

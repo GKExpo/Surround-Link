@@ -76,6 +76,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
     private var deviceName by mutableStateOf(Build.MODEL ?: "Android Speaker")
     private var autoApproveTrusted by mutableStateOf(true)
     private var keepScreenOn by mutableStateOf(false)
+    private var stabilityProfile by mutableStateOf(StabilityProfile.AUTOMATIC)
     private var pendingOffer by mutableStateOf<OfferState?>(null)
     private var rememberOffer by mutableStateOf(true)
     private var discoveryError by mutableStateOf<String?>(null)
@@ -217,6 +219,8 @@ class MainActivity : ComponentActivity() {
         discoverable = p.getBoolean("discoverable_default", true)
         autoApproveTrusted = p.getBoolean("auto_approve_trusted", true)
         keepScreenOn = p.getBoolean("keep_screen_on", false)
+        stabilityProfile = StabilityProfile.fromId(p.getString("stability_profile", StabilityProfile.AUTOMATIC.id))
+        SpeakerService.stabilityProfile = stabilityProfile
         SpeakerService.trim = p.getInt("trim_ms", 0)
         SpeakerService.gain = p.getFloat("rear_gain", 0.75f)
         snapshot = SpeakerService.snapshot()
@@ -440,7 +444,12 @@ class MainActivity : ComponentActivity() {
 
         if (showCalibrationSheet) {
             CalibrationSheet(
-                trimMs = snapshot.trimMs,
+                requestedMs = snapshot.trimMs,
+                effectiveMs = snapshot.effectiveDelayMs,
+                adjusting = snapshot.adjusting,
+                clamped = snapshot.clamped,
+                bufferMs = snapshot.bufferOccupancyMs,
+                targetBufferMs = snapshot.targetBufferMs,
                 onTrimChange = { ms ->
                     SpeakerService.updateTrim(ms)
                     prefs().edit().putInt("trim_ms", ms).apply()
@@ -808,7 +817,7 @@ class MainActivity : ComponentActivity() {
         val phaseColor = when (snapshot.phase) {
             "Playing" -> AccentActive
             "Error" -> Danger
-            "Connecting", "Authenticating", "Synchronizing", "Buffering" -> Amber
+            "Connecting", "Authenticating", "Synchronizing", "Prebuffering", "Adjusting synchronization" -> Amber
             else -> Accent
         }
         BrandHeader(statusText = snapshot.phase, statusColor = phaseColor)
@@ -939,11 +948,18 @@ class MainActivity : ComponentActivity() {
 
         // Live connection quality strip
         SectionSurface {
-            Text("Stream quality", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Stream quality", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(snapshot.stabilityLabel, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MetricCell("Rate", if (snapshot.sampleRate > 0) "${snapshot.sampleRate / 1000} kHz" else "—")
-                MetricCell("RTT", if (snapshot.rttMs > 0) String.format(Locale.ROOT, "%.1f ms", snapshot.rttMs) else "—")
+                MetricCell("Buffer", "${snapshot.bufferOccupancyMs}/${snapshot.targetBufferMs} ms")
                 MetricCell("Jitter", "${snapshot.jitterMs} ms")
                 MetricCell("Underruns", "${snapshot.underruns}")
             }
@@ -1174,12 +1190,70 @@ class MainActivity : ComponentActivity() {
             }
 
             SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
+                Text("Playback stability", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Choose how much wireless jitter buffering SurroundLink maintains. Larger buffers prevent stuttering at the cost of higher latency.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                StabilityProfile.values().forEach { prof ->
+                    val selected = stabilityProfile == prof
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) BgElevated else Color.Transparent)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) Accent else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                stabilityProfile = prof
+                                prefs().edit().putString("stability_profile", prof.id).apply()
+                                SpeakerService.updateStabilityProfile(prof)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                prof.label,
+                                color = if (selected) Accent else TextPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                            Text(prof.description, color = TextSecondary, fontSize = 11.5.sp)
+                        }
+                        Text(
+                            if (selected) "Active" else "${prof.initialTargetMs} ms",
+                            color = if (selected) Accent else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+
+            SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
                 Text("Diagnostics", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("State: ${snapshot.phase} (${snapshot.statusText})", color = TextSecondary, fontSize = 12.5.sp)
-                Text("Frames: ${snapshot.frames} · Late drops: ${snapshot.lateDrops} · Underruns: ${snapshot.underruns}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("State: ${snapshot.phase} · Stability: ${snapshot.stabilityLabel}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Transport: TLS 1.2+ / TCP SL01 · AudioTrack buffer: ${snapshot.audioTrackBufferMs} ms", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Ring buffer: ${snapshot.bufferOccupancyMs}/${snapshot.targetBufferMs} ms · Overflows: ${snapshot.overflows}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Frames: ${snapshot.frames} · Concealed: ${snapshot.concealedFrames} · Underruns: ${snapshot.underruns} (${String.format(Locale.ROOT, "%.1f", snapshot.underrunsPerMin)}/min)", color = TextSecondary, fontSize = 12.5.sp)
                 Text(
-                    "Clock offset: ${snapshot.clockOffsetUs} µs · RTT: ${String.format(Locale.ROOT, "%.2f", snapshot.rttMs)} ms",
+                    "Delay req/eff: ${snapshot.requestedDelayMs}/${snapshot.effectiveDelayMs} ms · Drift: ${snapshot.driftPpm} ppm (${String.format(Locale.ROOT, "%.4f", snapshot.playbackRate)}x)",
+                    color = TextSecondary,
+                    fontSize = 12.5.sp
+                )
+                Text(
+                    "Clock offset: ${snapshot.clockOffsetUs} µs · RTT: ${String.format(Locale.ROOT, "%.2f", snapshot.rttMs)} ms · Jitter: ${snapshot.jitterMs} ms",
                     color = TextSecondary,
                     fontSize = 12.5.sp
                 )
@@ -1189,7 +1263,7 @@ class MainActivity : ComponentActivity() {
                 Text("About SurroundLink by STC", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Version 0.2 · Local-first proprietary cross-device audio.\nTLS 1.2+ pinned session · RSA-2048 identity · No cloud relay or accounts.\n© 2026 STC — Shardul Technologies Corporation.",
+                    "Version 0.2.1 · Local-first proprietary cross-device audio.\nTLS 1.2+ pinned session · RSA-2048 identity · No cloud relay or accounts.\n© 2026 STC — Shardul Technologies Corporation.",
                     color = TextSecondary,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
@@ -1450,10 +1524,24 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun CalibrationSheet(
-        trimMs: Int,
+        requestedMs: Int,
+        effectiveMs: Int,
+        adjusting: Boolean,
+        clamped: Boolean,
+        bufferMs: Int,
+        targetBufferMs: Int,
         onTrimChange: (Int) -> Unit,
         onDismiss: () -> Unit
     ) {
+        var draftTrim by remember(requestedMs) { mutableFloatStateOf(requestedMs.toFloat()) }
+        LaunchedEffect(draftTrim) {
+            val rounded = draftTrim.roundToInt()
+            if (rounded != requestedMs) {
+                kotlinx.coroutines.delay(120)
+                onTrimChange(rounded)
+            }
+        }
+
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             containerColor = BgSecondary,
@@ -1471,20 +1559,35 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Rear delay calibration", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${trimMs} ms", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("${draftTrim.roundToInt()} ms", color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Adjusts the scheduled AudioTrack target relative to the host's presentation timestamp (−200 to +500 ms). Negative values pull playback earlier within the host delay window; positive values add delay.",
-                    color = TextSecondary,
+                    text = buildString {
+                        append("Effective: $effectiveMs ms · Buffer: $bufferMs/$targetBufferMs ms")
+                        if (adjusting) append(" · Adjusting synchronization")
+                    },
+                    color = if (adjusting) Amber else AccentActive,
                     fontSize = 12.5.sp,
-                    lineHeight = 18.sp
+                    fontWeight = FontWeight.Medium
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (clamped) {
+                        "Negative delay cannot exceed safe jitter buffering in WASAPI loopback mode (clamped at $effectiveMs ms to prevent stuttering)."
+                    } else {
+                        "Adds delay buffer cleanly (+0 to +500 ms) or trims receiver buffer safely within the current stability profile (−500 to +500 ms range)."
+                    },
+                    color = if (clamped) Amber else TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
                 Slider(
-                    value = trimMs.toFloat(),
-                    onValueChange = { onTrimChange(it.roundToInt()) },
-                    valueRange = -200f..500f,
+                    value = draftTrim,
+                    onValueChange = { draftTrim = it },
+                    onValueChangeFinished = { onTrimChange(draftTrim.roundToInt()) },
+                    valueRange = -500f..500f,
                     colors = SliderDefaults.colors(
                         thumbColor = Accent,
                         activeTrackColor = AccentActive,
@@ -1492,27 +1595,34 @@ class MainActivity : ComponentActivity() {
                     )
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(-10, -1, 1, 10).forEach { step ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(-50, -10, -1, 1, 10, 50).forEach { step ->
                         OutlinedButton(
-                            onClick = { onTrimChange((trimMs + step).coerceIn(-200, 500)) },
+                            onClick = {
+                                val next = (draftTrim.roundToInt() + step).coerceIn(-500, 500)
+                                draftTrim = next.toFloat()
+                                onTrimChange(next)
+                            },
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, BorderColor),
                             contentPadding = PaddingValues(horizontal = 0.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (step > 0) "+$step" else "$step", color = TextPrimary)
+                            Text(if (step > 0) "+$step" else "$step", color = TextPrimary, fontSize = 12.sp, maxLines = 1)
                         }
                     }
-                    OutlinedButton(
-                        onClick = { onTrimChange(0) },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BorderColor),
-                        contentPadding = PaddingValues(horizontal = 0.dp),
-                        modifier = Modifier.weight(1.2f)
-                    ) {
-                        Text("Reset", color = Accent)
-                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        draftTrim = 0f
+                        onTrimChange(0)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset delay to 0 ms", color = Accent)
                 }
             }
         }

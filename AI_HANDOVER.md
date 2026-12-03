@@ -11,116 +11,52 @@ OpenAI Codex
 
 ## Git State
 - **Branch:** `main`
-- **Base Commit:** `aaf5cb9` (`feat: implement SurroundLink wireless audio prototype`)
-- **Uncommitted changes prior to final commit:** See `git status` and Milestone Commits below; all Codex work was preserved and extended.
-
-## Recovered Codex Work
-When Antigravity took over after Codex stopped mid-session, the repository (`aaf5cb9`) contained the following uncommitted Codex additions:
-- **Windows desktop shell & packaging:** `windows/desktop/Desktop.cs`, `Pairing.cs`, `ProcessGroup.cs`, `Shell.xaml`, `mark.py`, `setup.iss`, `windows/package.ps1`, modified `windows/host.py` (`--desktop` stdin loop and bundled `tls/openssl.exe` lookup), plus pre-built `windows/build/product/SurroundLink.exe`, `SurroundLink-Windows-x64.zip`, and `SurroundLink-Setup-x64.exe`.
-- **Android Gradle/Compose scaffolding:** `android/build.gradle`, `android/app/build.gradle` (AGP 8.9.1, Kotlin 2.0.21, Compose Material 3 `1.3.1`), `android/settings.gradle`, `android/gradle.properties`, modified `android/build.ps1`, `Nearby.java` (UDP 47834 RSA-2048 discovery/approval), and `SpeakerService.java` (foreground service referencing an uncreated `StudioActivity.class`).
-- **Documentation:** `docs/PRODUCT_MODERNIZATION_SPEC.md`, `docs/EULA_DRAFT.md`, `docs/THIRD_PARTY_NOTICES.md`.
+- **Previous Releases:** `v0.2.0` (tag `c8acac5`, Release ID `467910648`, pre-release, preserved untouched)
+- **Current Release Target:** `v0.2.1` (`SurroundLink by STC — v0.2.1 Audio Stability Update`)
 
 ## Current Development Objective
-Deliver a cohesive, locally-verified v0.2 Windows + Android companion release with GlideX-inspired UDP discovery, RSA approval, trusted-device persistence, modernized WPF and Jetpack Compose UIs, real cross-device encrypted PCM streaming over router-free Phone Hotspot, independent portable Windows runtime verification, and accurate documentation.
+Eliminate the owner-reported manual delay stuttering around `>= +150 ms` and `<= -150 ms`, stabilize wireless playback to Bluetooth-like smoothness using a decoupled jitter ring buffer and dedicated playback worker, reorganize `README.md` as permanent product documentation, and publish + independently verify the official `v0.2.1` GitHub Release.
 
-## Completed Work (Antigravity)
-- **Takeover & Continuity:** Created `docs/ANTIGRAVITY_TAKEOVER_SPEC.md` preserving the takeover brief and recovered Codex state without modifying `docs/MASTER_SPECIFICATION.md`.
-- **Windows Host & Desktop (`windows/`):**
-  - Upgraded `windows/host.py`: preserved `rear()` API for existing tests; added `DspState`, `process_rear()` with 5 distinct DSP modes (`Cinema`, `Anime`, `Music`, `Gaming`, `Mirror`), per-sample linear gain ramping, live `MUTE`, `DELAY`, `TEST` chime synthesis (active even during WASAPI silence), real PCM RMS `LEVEL` reporting, clean `STOP` shutdown via `stop_event` (no `os._exit(0)` orphan `Capture.exe`), unbuffered `sys.stdin.readline()`, and UTF-8 BOM (`\ufeff`) stripping for `.NET Process.StandardInput`.
-  - Created `windows/desktop/TrustedStore.cs` (DPAPI `CurrentUser`-encrypted public-key fingerprint store in `%LOCALAPPDATA%\STC\SurroundLink\trusted.dat`).
-  - Updated `windows/desktop/Pairing.cs`: added IPv4 gateway unicast alongside subnet broadcast for `SLD1` discovery (enables Phone Hotspot discovery and stateful UDP firewall return path), `REJECT` signature verification, and `Cancel()`.
-  - Modernized `windows/desktop/Shell.xaml`, `Desktop.cs`, `mark.py`, and `package.ps1`: unified STC dark palette (`#111317` / `#171A20` / `#20252C` / `#7BD8BF`), dark `ComboBox` `ControlTemplate`, 7 navigation sections (`Overview`, `My Devices`, `Surround Studio`, `Calibration`, `Connectivity`, `Diagnostics`, `Settings & About`), live PCM meters, trusted auto-approve toggle, system tray Mute/Find/End/Exit, and `--capture-page` screenshot mode.
-- **Android Companion (`android/`):**
-  - Updated `AndroidManifest.xml` (removed legacy `<uses-sdk>`/version attributes for AGP 8.9, added `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, declared `.SpeakerService`).
-  - Created vector adaptive launcher icon (`mipmap-anydpi-v26/ic_launcher*.xml`, `ic_launcher_background.xml`, `ic_launcher_foreground.xml`), monochrome notification icon (`ic_stat_surroundlink.xml`), and dark launch theme (`values/themes.xml`).
-  - Upgraded `Nearby.java`: `AndroidKeyStore` RSA-2048 persistence with explicit `OAEPParameterSpec("SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)` and in-memory fallback, exact 256-byte modulus extraction, `setReuseAddress(true)`, configurable device name, signed `REJECT`, `TrustCheck` auto-approve hook, and immediate retry acceptance for fresh signed `OFFER`s from the same host key.
-  - Upgraded `Receiver.java`: added live `setVolume(volume, muted)`, live `setTrimMs(trimMs)`, PCM16 RMS level calculation, and structured `TelemetryListener`.
-  - Upgraded `SpeakerService.java`: fixed notification intent target (`MainActivity.class`), added `ic_stat_surroundlink`, Mute/Disconnect notification actions, `PARTIAL_WAKE_LOCK`, `WIFI_MODE_FULL_LOW_LATENCY` lock, and `AudioFocusRequest` handling.
-  - Created `TrustedComputers.kt` and replaced `MainActivity.java` with Jetpack Compose Material 3 `MainActivity.kt` (Disconnected Radar + Discoverable toggle, Connection Request Approval modal, Active Speaker stage with PCM-driven ring + live metrics + Mute/Delay sheet, Devices tab, Settings tab).
-- **Tests:** Expanded `tests/test_host.py` with DSP mode, mute gain-ramp, chime synthesis, RMS, and desktop command + UTF-8 BOM tests.
+## Completed Work (`v0.2.1` Audio Stability & Documentation)
+- **Root Cause Identified:**
+  - `Receiver.java` (v0.2.0) coupled TCP packet reception and blocking `AudioTrack.write()` on one thread with only a `100 ms` `AudioTrack` buffer, zero prebuffering, blocking 5-RTT periodic clock probes, and a hard `-100 ms` discard cliff (`wait < -100_000 µs`). Waiting `>= 150 ms` starved `AudioTrack`, while negative trim triggered continuous frame-drop/underrun sawtooth stuttering.
+  - `Capture.cs` slept under Windows' ~15.6 ms timer tick (`Thread.Sleep(3)`) and allocated per-packet buffers; `host.py` used wall-clock `now()` in WASAPI loopback mode (`13–16 ms` jitter).
+- **Android Decoupled Audio Engine (`android/app/src/main/java/online/shardul/surroundlink/`):**
+  - `PcmRingBuffer.java`: Preallocated `2,000 ms` circular `short[]` buffer (`96,000` samples at 48 kHz), fractional linear resampling (`0.95x–1.05x`), bounded overflow dropping, 5 ms fade-out/fade-in underrun concealment, and controlled `reanchorTo()` transitions.
+  - `DelayController.java`: Independent tracking of `requestedDelayMs` (`-500..+500 ms`), `effectiveDelayMs` (clamped safely in WASAPI loopback mode to preserve a `25 ms` minimum buffer floor), `appliedDelayMs` (`±1.2%` smooth slewing for `<= 120 ms` changes, single controlled fade for larger jumps), `Automatic` jitter hysteresis (`50–220 ms`), PI clock drift stabilization (`±0.2%`), and `> 40 ms` RTT clock-probe outlier rejection.
+  - `StabilityProfile.java`: 6 selectable stability profiles (`Automatic`, `Ultra Low Latency`, `Low Latency`, `Balanced`, `Smooth Audio`, `Maximum Stability`).
+  - `Receiver.java` & `SpeakerService.java`: Decoupled `surround-net-rx` and `THREAD_PRIORITY_URGENT_AUDIO` `surround-audio-out` worker with startup prebuffering and expanded live diagnostics (`bufferOccupancyMs`, `targetBufferMs`, `audioTrackBufferMs`, `overflows`, `concealedFrames`, `underrunsPerMin`, `driftPpm`, `playbackRate`, `requestedDelayMs`, `effectiveDelayMs`).
+  - `MainActivity.kt` & `app/build.gradle`: Bumped `versionCode 3`, `versionName '0.2.1'`; added **Playback stability** selector, `-500..+500 ms` debounced (`120 ms`) **Rear delay calibration** sheet with `Effective` delay and `Adjusting synchronization` indicators, and expanded **Diagnostics**.
+- **Windows Capture, Host & Desktop (`windows/`):**
+  - `Capture.cs`: Added `winmm.dll` `timeBeginPeriod(1)`/`timeEndPeriod(1)` with `Thread.Sleep(2)` and preallocated byte buffers.
+  - `host.py`: Expanded capture queue to `maxsize=12`, added sample-count monotonic timestamps for WASAPI loopback (re-anchoring only across `> 150 ms` silence gaps), and added `-500..+500 ms` relative front/rear delay support in controlled `--wav` mode.
+  - `Desktop.cs`, `Shell.xaml`, `setup.iss`: Bumped to `v0.2.1` and added `120 ms` `DispatcherTimer` debouncing on `DelaySlider`.
+- **Tests:** Created `tests/AudioEngineTest.java`, updated `tests/android-wire.ps1` and `tests/test_host.py`.
+- **Documentation:** Rewrote `README.md` as permanent product documentation and added `docs/AUDIO_STABILITY.md`, `docs/AUDIO_SYNCHRONIZATION.md`, `docs/PERFORMANCE_BENCHMARKS.md`, `docs/TEST_RESULTS.md`, `docs/KNOWN_ISSUES.md`, `docs/RELEASE_GUIDE.md`, `docs/releases/v0.2.0.md`, and `docs/releases/v0.2.1.md`.
 
-## Work In Progress
-- None in code for v0.2 scope; owner-involved physical listening check, acoustic front/rear mic sync, and Windows driver/Wi-Fi Direct ownership checks remain next-session gates.
+## Automated Test & Build Results (`v0.2.1`)
+- `python -m unittest discover -s tests -v`: **9/9 passed** (`0.299 s`).
+- `.\tests\android-wire.ps1`: **Passed** (`WireTest` + `AudioEngineTest`).
+- `.\windows\package.ps1`: **Exit 0**, built `SurroundLink.exe` (`92,672` bytes), `SurroundLink-Windows-x64.zip` (`14,410,492` bytes, SHA-256 `d75c8986996d5cecdbf9881a5443f0d8adc6d0a05c8e51c985266c6f4b860c1a`), `SurroundLink-Setup-x64.exe` (`13,200,925` bytes, SHA-256 `b029242205787c488e75dbf79f6313d95d72467e2316dcd5a2560e070b485b7c`, `NotSigned`).
+- `.\android\build.ps1`: **Exit 0**, built & `apksigner verify` passed for `android/build/SurroundLink-Android-debug.apk` (`22,637,270` bytes, SHA-256 `2eacfdd1e9e78533e43eabef0aa533c586932db75f58995b63cf73b55cedf294`), installed on `SM-A166P` (`versionCode=3`, `versionName=0.2.1`).
 
-## Planned Work
-- Owner listening confirmation of audible rear playback on Galaxy SM-A166P and external-recorder acoustic sync measurement.
-- Investigate/resolve Windows Mobile Hotspot conflict (`Local Area Connection* 4` active) for `PrivateNetwork.exe` Wi-Fi Direct mode.
-- Controlled system-wide front audio delay routing (future virtual audio endpoint — requires signed driver strategy and owner approval).
-- Commercial Authenticode and Android release key signing (awaiting owner certificates).
+## Hardware Verification (`v0.2.1`, Dell G15 5530 <-> Galaxy SM-A166P, Phone Hotspot)
+- **Delay Sweep (`9,000` frames at `48 kHz`):** Exercised initial `-150 ms` -> `+50` -> `+150` -> `+350` -> `0` -> `-50` -> `-150` -> `-200` -> `0 ms` + `Cinema`/`Mirror` live mode switch + `TCP 443` concurrent internet (`True`) + `KEYCODE_SLEEP` screen-off. Measured **`0` AudioTrack underruns (`0.0/min`)**, `9–11 ms` jitter, `2.88 ms` RTT, `95 ppm` drift correction, and safe negative clamping (`-25..-55 ms`).
+- **Sustained 10-Minute Streaming Test (`9 min 59 s`, `59,800` transmitted / `59,735` received frames, `59` periodic resyncs, including `2 min` screen locked `18,000 -> 30,000`):** Measured **`0` AudioTrack underruns (`0.0/min`)**, `0` overflows, `Ring buffer: 99/50 ms`, `Concealed: 152` frames, `Drift: 864 ppm (1.0009x)`, `RTT: 2.47 ms`, `Jitter: 9 ms`.
 
-## Files Created
-- `docs/ANTIGRAVITY_TAKEOVER_SPEC.md`
-- `windows/desktop/TrustedStore.cs`
-- `android/app/src/main/java/online/shardul/surroundlink/MainActivity.kt`
-- `android/app/src/main/java/online/shardul/surroundlink/TrustedComputers.kt`
-- `android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`
-- `android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml`
-- `android/app/src/main/res/drawable/ic_launcher_background.xml`
-- `android/app/src/main/res/drawable/ic_launcher_foreground.xml`
-- `android/app/src/main/res/drawable/ic_stat_surroundlink.xml`
-- `android/app/src/main/res/values/themes.xml`
-- `docs/screenshots/windows/{overview,devices,studio,calibration,connections,metrics}.png`
-- `docs/screenshots/android/{home_disconnected,devices,settings,approval_modal,active_speaker,calibration_sheet}.png`
-
-## Files Modified
-- `windows/host.py`, `windows/package.ps1`, `windows/desktop/Desktop.cs`, `windows/desktop/Pairing.cs`, `windows/desktop/Shell.xaml`, `windows/desktop/mark.py`
-- `android/app/src/main/AndroidManifest.xml`, `Nearby.java`, `Receiver.java`, `SpeakerService.java` (removed `MainActivity.java`)
-- `tests/test_host.py`
-- `AI_HANDOVER.md`, `AI_CONTEXT.md`, `PROJECT_STATUS.md`, `IMPLEMENTATION_PLAN.md`, `CHANGELOG.md`, `README.md`
-
-## Existing Components Preserved
-- `windows/Capture.cs` (WASAPI loopback capture at 48 kHz), `windows/PrivateNetwork.cs`, `windows/front.py`, `windows/build.ps1`, `windows/start.ps1`, `windows/diagnostics.ps1`.
-- `android/app/src/main/java/online/shardul/surroundlink/Wire.java` and `tests/WireTest.java`.
-- `SL01` wire framing, TLS 1.2+ SHA-256 certificate pinning, 5-probe clock offset estimation, periodic 1000-frame resync, and bounded AudioTrack scheduling.
-
-## Architecture Decisions
-- Retained native WPF (`Shell.xaml` + `Desktop.cs` via .NET Framework 4.8 `csc.exe`) + bundled CPython 3.11.9 embeddable host + Inno Setup 6 per-user installer to preserve zero-dependency packaging without requiring global Python or VS Build Tools.
-- Added gateway-unicast `SLD1` discovery in `Pairing.cs` alongside subnet broadcast so router-free Android Phone Hotspot discovery works reliably even when Windows `Wi-Fi` is on the `Public` firewall profile.
-- Preserved TCP/TLS `SL01` transport for initial cross-device benchmarking (observed 1.5–1.67 ms clock probe RTT and 13–16 ms jitter over Phone Hotspot).
-
-## Commands Executed & Results
-- `python -m unittest discover -s tests -v`: **9 passed in 0.288s** (`test_host.py` + `test_session.py`).
-- `.\tests\android-wire.ps1`: **Passed** (`Android wire format and clock fixtures passed`).
-- `.\windows\package.ps1`: **Exit 0**, built `SurroundLink.exe`, `SurroundLink-Windows-x64.zip`, `SurroundLink-Setup-x64.exe`.
-- `.\android\build.ps1`: **Exit 0**, built & `apksigner verify` passed for `android/build/SurroundLink-Android-debug.apk`.
-
-## Cross-Device & Hardware Verification (Dell G15 5530 <-> Galaxy SM-A166P)
-- **Network Mode:** Router-free Android Phone Hotspot (`swlan0` `10.232.193.171/24` <-> Dell `Wi-Fi` Intel AX201 `10.232.193.169/24`).
-- **UDP 47834 Discovery & RSA-2048 Approval:** Verified `SLD1` -> `PHONE|SM-A166P` (344-char modulus), explicit approval modal (`71A4 · 397D`), device Forget, and trusted auto-approve reconnection (`E2CB98B2`, `AUTO_APPROVED_TRUSTED=True`).
-- **Encrypted TCP 47832 Streaming:** Verified `AndroidKeyStore` RSA-OAEP-SHA1 ticket decryption, pinned TLS `SL01` handshake, and `2200+` continuous 48 kHz PCM frames transmitted across the 1000-frame periodic resync boundary.
-- **Measured Phone Telemetry (`Receiver.java` / UI dump):** `48 kHz`, clock probe RTT `1.5–1.67 ms`, interarrival jitter `13–16 ms`, late drops `0–7`, `AudioTrack` underruns `2–21`.
-- **Screen-Off Playback (`KEYCODE_SLEEP`):** Confirmed `SpeakerService` remained active (`SERVICE_RUNNING_DURING_SLEEP=True`) and continued processing frames (`1300 -> 2100+` and `1500 -> 1900+`) while the Galaxy display was locked.
-- **Concurrent Internet:** Confirmed Dell `TCP 443` connection to `github.com` succeeded (`CONCURRENT_INTERNET_TCP443=True`) during active Phone Hotspot streaming.
-- **Windows Portable Runtime Verification:** Extracted `SurroundLink-Windows-x64.zip` to `%TEMP%\SurroundLink-Portable-Verify`, verified standalone `SurroundLink.exe` launch/screenshot capture, verified bundled `runtime\python.exe -u engine\host.py` ticket generation + UTF-8 BOM `MODE Mirror` command handling + clean `STOP` exit with `0` orphaned processes.
-- **Bounded `PrivateNetwork.exe` Diagnostic (12 s):** Timed out because `Local Area Connection* 4` (`Microsoft Wi-Fi Direct Virtual Adapter #4`, `192.168.137.1/24`) is already `Up` at `72.2 Mbps`.
-
-## Audible Playback & Acoustic Sync Verification
-- **Human-ear audible playback:** **NOT YET VERIFIED** (requires owner listening test on the Galaxy SM-A166P; `AudioTrack` sample submission and `Receiver.java` telemetry were verified).
-- **Acoustic synchronization:** **NOT YET VERIFIED** (requires external microphone/recorder measurement at listening position).
-
-## Visual Verification
-- Captured and inspected all 6 Windows screenshots in `docs/screenshots/windows/` (`overview.png`, `devices.png`, `studio.png`, `calibration.png`, `connections.png`, `metrics.png`) and fixed an initial light-themed `ComboBox` contrast defect.
-- Captured and inspected all 6 Android screenshots in `docs/screenshots/android/` (`home_disconnected.png`, `devices.png`, `settings.png`, `approval_modal.png`, `active_speaker.png`, `calibration_sheet.png`) and fixed button label clipping/ellipsizing defects.
-
-## Packaging & GitHub Release Verification
-- **GitHub Release:** https://github.com/GKExpo/Surround-Link/releases/tag/v0.2.0 (`SurroundLink by STC — v0.2.0 Public Preview`, tag `v0.2.0` on `main` at `c8acac5`, marked `prerelease`).
-- `windows/build/product/SurroundLink.exe` (`91,136` bytes, compiled x64 .NET Framework 4.8 WPF).
-- `windows/build/distribution/SurroundLink-Windows-x64.zip` (`14,394,391` bytes, SHA-256 `a1fadab33b77852347685a2964879401872e920f17c0b6cdee5e85c79b6d6eb4`; independently extracted & runtime-verified).
-- `windows/build/distribution/SurroundLink-Setup-x64.exe` (`13,188,157` bytes, SHA-256 `a3a648a2a91433d3d60fb16848edb819183f291cfdbf2924b3133fc321e49cb0`; built by Inno Setup 6; `Get-AuthenticodeSignature` reports `NotSigned`).
-- `android/build/SurroundLink-Android-debug.apk` (`22,941,990` bytes, SHA-256 `990674c70d98a0547189431b20eafa2fa4abfa91a21d6b4c8dbe467f4c409120`; built by Gradle 8.13 / AGP 8.9.1, debug-signed & `apksigner` verified, installed on `SM-A166P` as v0.2 `versionCode=2`).
-- `windows/build/distribution/SHA256SUMS.txt` (`285` bytes) generated and uploaded alongside the three binaries; all 4 assets verified publicly downloadable.
+## Audible & Acoustic Verification Status
+- **Human-ear audible playback:** Pending owner listening confirmation on the Galaxy `SM-A166P`.
+- **Acoustic microphone synchronization:** Pending external-recorder measurement.
 
 ## Known Issues & Current Blockers
-- `PrivateNetwork.exe` Wi-Fi Direct legacy GO times out while Windows Mobile Hotspot / `Local Area Connection* 4` holds the Wi-Fi Direct virtual adapter active; Phone Hotspot is the verified router-free mode.
-- Windows `SurroundLink-Setup-x64.exe` and `SurroundLink.exe` are unsigned (SmartScreen prompt expected).
-- System-wide WASAPI loopback cannot delay front speakers independently of Windows playback (`--wav` mode supports deterministic front/rear scheduling).
-- Live Windows WPF `SurroundLink.exe` GUI session connecting to Galaxy was not interactively driven end-to-end (individual components—`SurroundLink.exe` portable launch, `Pairing.cs` + `host.py` E2E against Galaxy, and `Desktop.cs` DPAPI `TrustedStore`—were verified).
+- Windows `SurroundLink-Setup-x64.exe` and `SurroundLink.exe` are unsigned (SmartScreen prompt expected); Android APK is debug-signed.
+- `PrivateNetwork.exe` Wi-Fi Direct legacy GO remains blocked while `Local Area Connection* 4` (`Microsoft Wi-Fi Direct Virtual Adapter #4`) is `Up`.
+- System-wide WASAPI loopback cannot independently delay front laptop speakers (`--wav` mode supports `-500..+500 ms` controlled front/rear scheduling).
 
 ## Exact Next Steps
-1. Ask the project owner to perform a short physical listening test (play stereo media / click `Test rear chime` in `Surround Studio`) to confirm audible rear sound on the Galaxy SM-A166P and subjective front/rear balance.
-2. Disable Windows Mobile Hotspot (`Local Area Connection* 4`) and test `Start private Wi-Fi` (`PrivateNetwork.exe`) interactively, plus test existing-router LAN mode.
-3. Measure acoustic front/rear arrival offset with an external recorder in `--wav` mode and calibrate default `trimMs`.
-4. Test interactive `SurroundLink.exe` end-to-end GUI session (clicking `Find speakers` -> `Connect` -> `Surround Studio` sliders/meters -> `End session`).
+1. Owner listening test on Dell + Galaxy `SM-A166P` at `0`, `+150`, `+300`, `+500 ms`, and negative trim to confirm subjective audio smoothness.
+2. Disable Windows Mobile Hotspot (`Local Area Connection* 4`) and test `PrivateNetwork.exe` Wi-Fi Direct and shared-router LAN modes.
+3. Measure external-mic acoustic front/rear alignment in `--wav` mode.
 
 ## Instructions for the Next AI Agent
-Read `AGENTS.md` and `AI_CONTEXT.md` first. Do not rewrite working `Capture.cs`, `host.py`, `Pairing.cs`, `Nearby.java`, `Receiver.java`, or `Wire.java` transport/crypto primitives. Remember `.NET Process.StandardInput` prepends a UTF-8 BOM on its first line (`host.py` now strips `\ufeff`), and remember Phone Hotspot discovery relies on gateway unicast `SLD1` in `Pairing.cs`.
+Read `AGENTS.md`, `AI_CONTEXT.md`, `docs/AUDIO_STABILITY.md`, and `docs/AUDIO_SYNCHRONIZATION.md`. Never re-couple the network socket thread with `AudioTrack.write()`, never drop frames below the `25 ms` safe floor on negative delay requests, and remember `windows/package.ps1` uses Python `zipfile` to avoid Defender `FileShare.None` locks on newly compiled `.exe`s.

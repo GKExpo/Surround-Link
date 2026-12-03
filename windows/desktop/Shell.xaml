@@ -232,7 +232,7 @@
               <TextBlock Name="RailStatus" FontSize="12.5" FontWeight="SemiBold" Foreground="#7BD8BF" Text="Idle" Margin="0,2,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock FontSize="11.5" Foreground="#9DA8B3" Text="Desktop v0.2 · Local-first"/>
+          <TextBlock FontSize="11.5" Foreground="#9DA8B3" Text="Desktop v0.2.1 · Local-first"/>
         </StackPanel>
 
         <StackPanel>
@@ -468,7 +468,7 @@
             <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="16">
               <StackPanel>
                 <TextBlock FontSize="16" FontWeight="SemiBold" Text="SurroundLink by STC"/>
-                <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" Text="Version 0.2 (Windows Desktop x64) · Local-first proprietary wireless audio"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" Text="Version 0.2.1 (Windows Desktop x64) · Local-first proprietary wireless audio"/>
                 <TextBlock Style="{StaticResource Muted}" Text="© 2026 STC — Shardul Technologies Corporation. All rights reserved."/>
                 <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0" Text="Bundled components retain their respective notices (notices\THIRD_PARTY_NOTICES.md and notices\OpenSSL.txt): CPython 3.11.9 embeddable runtime, OpenSSL 3 libraries, .NET Framework WPF, and Inno Setup."/>
               </StackPanel>

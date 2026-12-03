@@ -20,7 +20,7 @@ using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("SurroundLink by STC")]
 [assembly: AssemblyCompany("Shardul Technologies Corporation")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
 
 namespace SurroundLink {
  class Adapter {
@@ -47,6 +47,7 @@ namespace SurroundLink {
     readonly Forms.NotifyIcon tray;
     readonly Forms.ToolStripMenuItem trayStatusItem, trayMuteItem;
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+    readonly DispatcherTimer delayDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     readonly TrustedStore trusted = new TrustedStore();
     readonly List<string> logLines = new List<string>();
     readonly EventWaitHandle activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\STC.SurroundLink.Activate");
@@ -279,10 +280,16 @@ namespace SurroundLink {
             UpdateAudioReadouts();
             SendLevels();
         };
+        delayDebounceTimer.Tick += (s, e) => {
+            delayDebounceTimer.Stop();
+            int ms = (int)Math.Round(delaySlider.Value);
+            SendHost("DELAY " + ms);
+        };
         delaySlider.ValueChanged += (s, e) => {
             int ms = (int)Math.Round(delaySlider.Value);
             Get<TextBlock>("DelayText").Text = ms + " ms";
-            SendHost("DELAY " + ms);
+            delayDebounceTimer.Stop();
+            delayDebounceTimer.Start();
         };
         UpdateAudioReadouts();
     }

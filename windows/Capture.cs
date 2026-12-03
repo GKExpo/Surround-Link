@@ -36,6 +36,9 @@ interface IPackets {
 }
 class Capture
 {
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
+
     static int Main()
     {
         try { Run(); return 0; }
@@ -67,28 +70,50 @@ class Capture
         id = typeof(IPackets).GUID;
         client.GetService(ref id, out service);
         var capture = (IPackets)service;
-        var output = new BinaryWriter(new BufferedStream(Console.OpenStandardOutput(), 16384));
+        var stdout = Console.OpenStandardOutput();
+        byte[] rateBytes = BitConverter.GetBytes(rate);
+        byte[] raw = new byte[4096];
+        byte[] outBuf = new byte[4096];
+
+        timeBeginPeriod(1);
         client.Start();
         try {
-            output.Write(rate);
-            output.Flush();
+            stdout.Write(rateBytes, 0, 4);
+            stdout.Flush();
             for (;;) {
                 uint frames, flags;
                 IntPtr data;
                 capture.GetNextPacketSize(out frames);
-                if (frames == 0) { Thread.Sleep(3); continue; }
+                if (frames == 0) { Thread.Sleep(2); continue; }
                 capture.GetBuffer(out data, out frames, out flags, IntPtr.Zero, IntPtr.Zero);
-                var raw = new byte[frames * stride];
-                try { if ((flags & 2) == 0) Marshal.Copy(data, raw, 0, raw.Length); }
-                finally { capture.ReleaseBuffer(frames); }
-                for (int i = 0; i < raw.Length; i += stride)
+                int rawLen = (int)frames * stride;
+                if (raw.Length < rawLen) raw = new byte[rawLen];
+                try {
+                    if ((flags & 2) == 0) Marshal.Copy(data, raw, 0, rawLen);
+                    else Array.Clear(raw, 0, rawLen);
+                } finally {
+                    capture.ReleaseBuffer(frames);
+                }
+
+                int outLen = (int)frames * 4;
+                if (outBuf.Length < outLen) outBuf = new byte[outLen];
+                int outPos = 0;
+                for (int i = 0; i < rawLen; i += stride) {
                     for (int ch = 0; ch < 2; ch++) {
                         int p = i + Math.Min(ch, channels - 1) * bits / 8;
-                        output.Write(tag == 1 ? BitConverter.ToInt16(raw, p) :
-                            (short)(Math.Max(-1, Math.Min(1, BitConverter.ToSingle(raw, p))) * 32767));
+                        short sample = tag == 1
+                            ? BitConverter.ToInt16(raw, p)
+                            : (short)(Math.Max(-1f, Math.Min(1f, BitConverter.ToSingle(raw, p))) * 32767f);
+                        outBuf[outPos++] = (byte)(sample & 0xFF);
+                        outBuf[outPos++] = (byte)((sample >> 8) & 0xFF);
                     }
-                output.Flush();
+                }
+                stdout.Write(outBuf, 0, outLen);
+                stdout.Flush();
             }
-        } finally { client.Stop(); }
+        } finally {
+            try { client.Stop(); } catch { }
+            timeEndPeriod(1);
+        }
     }
 }

@@ -1,7 +1,7 @@
 [Setup]
 AppId=STC.SurroundLink
 AppName=SurroundLink by STC
-AppVersion=0.2
+AppVersion=0.2.1
 AppPublisher=Shardul Technologies Corporation
 DefaultDirName={localappdata}\Programs\STC\SurroundLink
 PrivilegesRequired=lowest
