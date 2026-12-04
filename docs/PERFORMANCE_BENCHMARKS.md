@@ -1,28 +1,47 @@
-# SurroundLink Performance Benchmarks
+# SurroundLink Performance Benchmarks (`v0.3.0`)
 
-All hardware measurements below were collected between the **Dell G15 5530** (Windows 11 x64, Intel AX201) and **Samsung Galaxy A16 5G (`SM-A166P`)** (Android 16) over router-free **Android Phone Hotspot** at `48,000 Hz` mono PCM16 (`SL01` over `TLS 1.2+` TCP `47832`).
+**Hardware Environment:**
+- **Windows Host:** Dell G15 5530 (Intel Core i7-13650HX, 16 GB RAM, Windows 11 x64), `Realtek(R) Audio` speakers (`48 kHz`), Intel Smart Sound Digital Microphone (`48 kHz`), `Steam Streaming Speakers` virtual endpoint (`48 kHz`).
+- **Android Companion:** Samsung Galaxy A16 5G (`SM-A166P`, Android 16), `SurroundLink` `v0.3.0` (`versionCode 4`).
+- **Wireless Link:** Router-free Android Phone Hotspot (`swlan0` / Dell `Wi-Fi`), concurrent cellular internet active.
 
-## 1. Before vs. After Audio Stability Fix (v0.2.0 vs. v0.2.1)
+> Every metric below comes from recorded runs in this session (`v030_final_benchmarks.txt` and `v030_sync_verified.txt`). Acoustic sync and latency numbers were measured independently; human-ear confirmation remains pending.
 
-| Metric | v0.2.0 (Coupled Thread) | v0.2.1 (Decoupled Ring Buffer) | Notes |
-|---|---|---|---|
-| **AudioTrack buffer size** | `100 ms` (`9,600` bytes) | `100 ms` (`AudioTrack`) + `2,000 ms` `PcmRingBuffer` | Decoupled worker feeds fixed 10 ms `short[]` blocks |
-| **Interarrival jitter (48 kHz)** | `13–16 ms` | `9–11 ms` | `Capture.cs` `timeBeginPeriod(1)` + sample timestamps |
-| **Clock probe RTT** | `1.5–1.67 ms` | `2.47–2.88 ms` | Outlier rejection (`> 40 ms`) + EMA filtering |
-| **AudioTrack underruns (short run)** | `2–21` (even at fixed `0 ms`) | **`0` (`0.0/min`)** across `9,000`-frame delay sweep | Startup prebuffering + urgent audio thread |
-| **`+150 ms` to `+350 ms` delay** | Continuous stuttering / starvation | **`0` underruns**, smooth `Buffer 227/152 -> 430/355 ms` | Accumulates in `PcmRingBuffer` without blocking net RX |
-| **`-150 ms` to `-200 ms` delay** | Hard drop cliff (`wait < -100 ms`) & stutter | **`0` underruns**, clamped safely to `-25..-55 ms` (`25 ms` floor) | Displays `Effective` delay and clamp explanation |
-| **Clock drift compensation** | Abrupt `PlaybackParams` on 1000-frame probe | Smooth PI occupancy stabilizer (`95–864 ppm` measured) | Fractional linear resampling in `PcmRingBuffer` |
+---
 
-## 2. Sustained 10-Minute Streaming Benchmark (v0.2.1)
-- **Test Window:** `21:54:08` -> `22:04:07` (`9 min 59 s` continuous, `59,800` frames at `48,000 Hz`, crossing `59` periodic 1000-frame resync boundaries).
-- **Screen-Off Window Included:** `21:57:09` (`18,000` frames) -> `21:59:09` (`30,000` frames) — `12,000` continuous frames processed with display locked (`KEYCODE_SLEEP`).
-- **Final Galaxy `SM-A166P` Telemetry (`Settings -> Diagnostics`):**
-  - `State`: `Playing · Stability: Automatic`
-  - `Transport`: `TLS 1.2+ / TCP SL01 · AudioTrack buffer: 100 ms`
-  - `Frames received`: `59,735`
-  - `Ring buffer`: `99 / 50 ms` (`Overflows: 0`)
-  - `AudioTrack underruns`: **`0` (`0.0/min`)**
-  - `Concealed frames`: `152` (prebuffering + transient concealment with fade-out/fade-in)
-  - `Drift correction`: `864 ppm` (`1.0009x`)
-  - `RTT`: `2.47 ms` · `Jitter`: `9 ms`
+## 1. Android Audio Backend & Transport Comparison (Live `Galaxy` Hardware Diagnostics)
+
+| Configuration | Transport | Granted Backend | OS Buffer | Measured HW Latency | Est. Total Rear | Loss / OOO / Overflows | Underruns |
+|---|---|---|---:|---:|---:|---:|---:|
+| **`v0.2.1` Compatibility (`--op-mode compat`)** | `TLS TCP (SL02 PCM16)` | `AudioTrack/PowerSaving` | `171 ms` | **`244.2 ms`** | `290.2 ms` | `0 / 0 / 0` | `1` (`2.6/min`) |
+| **Optimized `AudioTrack Low-Latency`** | `UDP AES-GCM (PCM 5 ms)` | `AudioTrack/LowLatency` | `85 ms` | **`99.2 ms`** | `157.0 ms` | `0 / 0 / 0` | `1` (`2.6/min`) |
+| **`v0.3.0` `Oboe/AAudio` + `TCP 10 ms`** | `TLS TCP (SL02 PCM16)` | `Oboe/AAudio LowLatency/Shared` | **`10.7 ms`** (`512f`) | **`19.5 ms`** | `63.6 ms` (`39–46 ms` unpadded) | `0 / 0 / 0` | **`0` (`0.0/min`)** |
+| **`v0.3.0` `Oboe/AAudio` + `UDP PCM 5 ms`** | `UDP AES-GCM (PCM16 5 ms)` | `Oboe/AAudio LowLatency/Shared` | **`10.7 ms`** (`512f`) | **`19.5–20.6 ms`** | `39.3–58.5 ms` | `0 / 0 / 0` | **`0` (`0.0/min`)** (steady) |
+| **`v0.3.0` `Oboe/AAudio` + `UDP Opus 5 ms`** | `UDP AES-GCM (Opus 5 ms 96k)` | `Oboe/AAudio LowLatency/Shared` | **`10.7 ms`** (`512f`) | **`19.9 ms`** | `50.2 ms` | `0 / 0 / 0` | `1` (`1.5/min`) |
+
+**Key Backend Gain:** Switching from `v0.2.1` `AudioTrack/PowerSaving` to `Oboe/AAudio LowLatency/Shared` reduces Android OS buffer by **16x (`171 -> 10.7 ms`)** and Android HAL latency by **12.5x (`244.2 -> 19.5 ms`)**.
+
+---
+
+## 2. Acoustic Front/Rear Synchronization (Dell Mic Dual-Chirp Measurements)
+
+| Test Case | Before Calibration (Median / Trials) | After `CAL_OFFSET` (Median / Trials) | Front / Rear Chirp SNR |
+|---|---:|---:|---|
+| **Case 4: Legacy Compat (`TCP + AudioTrack PowerSaving`, Uncompensated)** | `+102.32 ms` avg (`+281.7` / `+430.3 ms` valid) | Uncompensated (`>= 100 ms` lag) | `10.3–60.9` / `10.3–57.0` |
+| **Case B: `Oboe + UDP Opus 5 ms 96 kbps` (Bidirectional AutoSync)** | **`-44.75 ms`** (`-43.34`, `-45.04`, `-44.75`) | **`+16.11 ms`** (`+15.81`, `+16.44`, `+16.11`, **0.63 ms** spread) | `65–296` / `12.3–68.8` |
+| **Case C: Virtual Audio `Steam Streaming Speakers` -> `Realtek` (`Oboe UDP PCM 5 ms`)** | **`-55.17 ms`** (`-55.17`, `-64.75` on high-SNR) | **`-1.04 ms`** on clean Trial 1 (`107.66` on Trial 2 `SNR 14.1` click; Trial 3 low rear SNR `9.4`) | `80.4` / `23.3` (Trial 1) |
+| **Case D: `Cinema` Processed Mode (`Oboe UDP PCM 5 ms`)** | **`-43.77 ms`** (`-43.14`, `-44.54`, `-43.77`) | **`+9.01 ms`** (`+9.01`, `+11.48`, `+7.67 ms`) | `129–165` / `58.5–75.9` |
+
+---
+
+## 3. Opus Codec CPU & Payload Benchmarks (`libopus 1.6.1`, 48 kHz Mono, Dell G15)
+- `RESTRICTED_LOWDELAY` `5 ms` @ `96 kbps`: lookahead `2.50 ms`, avg payload **`61 B`** (`7.9x` smaller than `480 B` PCM16), encode+decode **`77.4 µs`**.
+- `RESTRICTED_LOWDELAY` `10 ms` @ `96 kbps`: lookahead `2.50 ms`, avg payload **`121 B`**, encode+decode **`53.4 µs`**.
+- `AUDIO + In-Band FEC` `10 ms` @ `96 kbps`: lookahead `6.50 ms`, avg payload **`121 B`**, encode+decode **`68.1 µs`**.
+- `RESTRICTED_LOWDELAY` `10 ms` @ `64 kbps`: lookahead `2.50 ms`, avg payload **`81 B`**, encode+decode **`31.7 µs`**.
+
+---
+
+## 4. Sustained Stability, Screen-Off & Internet Concurrency
+- **60 s+ Screen-Off Run (`Cinema`, `Oboe UDP PCM 5 ms`):** `20,071` frames (`~100 s`), `0` overflows, `0` loss, `0` OOO, `0` late, `6` concealed callbacks, `2` underruns (`1.2/min` across lock/unlock), concurrent `TCP 443` reachability over hotspot = **`True`**.
+- **Bluetooth RFCOMM Status:** `BluetoothHelper.exe --list` enumerated Windows paired devices; live RFCOMM throughput/latency benchmark pending interactive Windows<->Android OS Bluetooth pairing.

@@ -5,9 +5,11 @@ New-Item -Force -ItemType Directory $out | Out-Null
 $javaDir = Join-Path $root 'android\app\src\main\java\online\shardul\surroundlink'
 & javac --release 8 -d $out `
     "$javaDir\Wire.java" `
+    "$javaDir\OperatingMode.java" `
     "$javaDir\StabilityProfile.java" `
     "$javaDir\PcmRingBuffer.java" `
     "$javaDir\DelayController.java" `
+    "$javaDir\transport\ReplayWindow.java" `
     "$PSScriptRoot\WireTest.java" `
     "$PSScriptRoot\AudioEngineTest.java"
 if ($LASTEXITCODE) { throw 'Android JVM test compilation failed' }

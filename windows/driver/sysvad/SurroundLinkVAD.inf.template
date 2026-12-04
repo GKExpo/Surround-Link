@@ -1,0 +1,56 @@
+; SurroundLink by STC — Template INF for Planned SysVAD Virtual Audio Driver
+; NON-PRODUCTION TEMPLATE: Requires WDK build + EV/Attestation Catalog Signing before use.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = MEDIA
+ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 12/04/2026,0.3.0.0
+CatalogFile = SurroundLinkVAD.cat
+PnpLockdown = 1
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTamd64.10.0...17763,NTarm64.10.0...17763
+
+[Standard.NTamd64.10.0...17763]
+%DeviceDesc% = SurroundLinkVAD_Install, Root\SurroundLinkVAD
+
+[Standard.NTarm64.10.0...17763]
+%DeviceDesc% = SurroundLinkVAD_Install, Root\SurroundLinkVAD
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+SurroundLinkVAD.sys = 1
+
+[DestinationDirs]
+DefaultDestDir = 13 ; DriverStore run-from-DriverStore isolation (Windows 10/11+)
+
+[SurroundLinkVAD_Install.NT]
+Include     = ks.inf,wdmaudio.inf
+Needs       = KS.Registration,WDMAUDIO.Registration,mssysfx.CopyFilesAndRegister
+CopyFiles   = SurroundLinkVAD.CopyList
+
+[SurroundLinkVAD.CopyList]
+SurroundLinkVAD.sys
+
+[SurroundLinkVAD_Install.NT.Services]
+Include     = ks.inf,wdmaudio.inf
+Needs       = KS.Registration.Services,WDMAUDIO.Registration.Services
+AddService  = SurroundLinkVAD, 0x00000002, SurroundLinkVAD_Service_Inst
+
+[SurroundLinkVAD_Service_Inst]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1 ; SERVICE_KERNEL_DRIVER
+StartType     = 3 ; SERVICE_DEMAND_START
+ErrorControl  = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\SurroundLinkVAD.sys
+
+[Strings]
+ProviderName     = "Shardul Technologies Corporation (STC)"
+ManufacturerName = "STC"
+DeviceDesc       = "SurroundLink Virtual Audio Device"
+ServiceDesc      = "SurroundLink Virtual Audio Driver Service"
+DiskName         = "SurroundLink Driver Installation Media"

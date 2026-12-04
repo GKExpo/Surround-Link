@@ -103,7 +103,7 @@ final class Nearby implements AutoCloseable {
         return check.verify(decode(sig));
     }
 
-    private static KeyPair loadOrCreateIdentity() throws GeneralSecurityException {
+    static KeyPair loadOrCreateIdentity() throws GeneralSecurityException {
         try {
             KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
             ks.load(null);
@@ -132,7 +132,7 @@ final class Nearby implements AutoCloseable {
         }
     }
 
-    private static byte[] extract256Modulus(PublicKey pub) {
+    static byte[] extract256Modulus(PublicKey pub) {
         byte[] raw = ((RSAPublicKey) pub).getModulus().toByteArray();
         byte[] n = new byte[256];
         if (raw.length >= 256) {
@@ -143,12 +143,23 @@ final class Nearby implements AutoCloseable {
         return n;
     }
 
-    private byte[] decryptTicket(byte[] encrypted) throws GeneralSecurityException {
+    static byte[] oaepDecrypt(KeyPair kp, byte[] encrypted) throws GeneralSecurityException {
         Cipher c = Cipher.getInstance("RSA/ECB/OAEPWithSHA-1AndMGF1Padding");
         OAEPParameterSpec oaepSpec = new OAEPParameterSpec(
                 "SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT);
-        c.init(Cipher.DECRYPT_MODE, keys.getPrivate(), oaepSpec);
+        c.init(Cipher.DECRYPT_MODE, kp.getPrivate(), oaepSpec);
         return c.doFinal(encrypted);
+    }
+
+    static String signBody(KeyPair kp, String body) throws GeneralSecurityException {
+        Signature sig = Signature.getInstance("SHA256withRSA");
+        sig.initSign(kp.getPrivate());
+        sig.update(bytes(body));
+        return b64(sig.sign());
+    }
+
+    private byte[] decryptTicket(byte[] encrypted) throws GeneralSecurityException {
+        return oaepDecrypt(keys, encrypted);
     }
 
     void send(String s, InetAddress ip, int p) throws Exception {

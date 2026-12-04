@@ -2,39 +2,39 @@
 
 **Your devices. One immersive sound system.**
 
-SurroundLink turns an existing Android smartphone placed behind the listener into a dedicated wireless rear speaker for a Windows 11 laptop—preserving front audio on your laptop without external speakers, accounts, subscriptions, or cloud audio relays.
+SurroundLink turns an existing Android smartphone placed behind the listener into a dedicated low-latency wireless rear speaker for a Windows 11 laptop—preserving front audio on your laptop without external speakers, accounts, subscriptions, or cloud audio relays.
 
-**Platform:** Windows 11 (x64) · Android 10+ (API 29+) · **Latest Release:** [GitHub Releases](https://github.com/GKExpo/Surround-Link/releases)
+**Platform:** Windows 11 (x64) · Android 10+ (API 29+) · **Releases:** [GitHub Releases](https://github.com/GKExpo/Surround-Link/releases)
 
 ---
 
 ## About SurroundLink
 
-Watching movies, anime, series, or YouTube on a laptop typically limits audio to the front speakers directly in front of you. SurroundLink distributes audio across devices you already own:
+Watching movies, anime, series, or YouTube on a laptop typically limits sound to front-facing speakers directly ahead of you. SurroundLink distributes audio across hardware you already own:
 
-- **Laptop (Front):** Plays normal front audio through your Windows speakers.
-- **Smartphone (Rear):** Placed behind your seating position, receives encrypted wireless PCM audio and reproduces ambience-extracted rear sound (or a synchronized mirror feed).
-- **Local-First & Offline:** All audio capture, DSP processing, device discovery, and TLS-encrypted streaming happen directly on your local Wi-Fi or Phone Hotspot. No internet connection, cloud server, or user account is required.
+- **Laptop (Front):** Plays normal or time-aligned front audio through your Windows speakers (`FrontRenderer.exe` via `IAudioClient3`, or standard WASAPI loopback).
+- **Smartphone (Rear):** Placed behind your listening position, receives encrypted real-time wireless audio (`Oboe / AAudio` native low-latency playback or `AudioTrack` fallback) and plays processed surround ambience or a synchronized mirror feed.
+- **Local-First & Offline:** Audio capture, DSP processing, device discovery, acoustic calibration, and encrypted streaming run directly on your local Wi-Fi, Phone Hotspot, or Bluetooth link. No internet access, cloud account, or telemetry upload is required.
 
-> **Note on Surround Processing:** In system loopback mode, SurroundLink derives rear surround ambience (`(L - R) / 2`) from Windows stereo output rather than intercepting discrete native 5.1/7.1 channels.
+> **Note on Surround Processing:** In system capture/loopback modes, SurroundLink derives rear surround ambience (`(L - R) / 2`) from Windows stereo output rather than intercepting discrete native 5.1/7.1 channels.
 
 ---
 
-## Key Features
+## Key Features (`v0.3.0`)
 
-- **Standalone Windows Desktop App (`SurroundLink.exe`):** Native WPF interface bundling its own Python audio runtime, OpenSSL, WASAPI loopback capture, and system tray controls.
-- **Modernized Android Companion:** Built with Jetpack Compose Material 3, edge-to-edge layout, live PCM-reactive speaker indicator, and a foreground `mediaPlayback` service that keeps playing with the screen locked.
-- **GlideX-Inspired Discovery & Approval:** Automatic `UDP` discovery on shared networks or Phone Hotspots, 8-character pairing code confirmation, and optional one-tap trusted-device reconnection.
-- **Encrypted `SL01` Audio Transport:** `TLS 1.2+` with SHA-256 certificate pinning, RSA-2048 device identities, and one-time RSA-OAEP pairing tickets.
-- **Decoupled Jitter Buffer & Stability Profiles:** Dedicated network receiver and urgent-priority audio playback worker with 6 stability profiles (`Automatic`, `Ultra Low Latency`, `Low Latency`, `Balanced`, `Smooth Audio`, `Maximum Stability`).
-- **5 Selectable Audio Modes:** `Cinema`, `Anime`, `Music`, `Gaming`, and `Mirror`, plus independent rear speaker volume, mute, surround intensity, and an in-stream rear test chime.
-- **Smooth Delay Calibration:** `-500 ms` to `+500 ms` calibration range with smooth playback-rate slewing, safe negative-buffer clamping, and live buffer/underrun/drift diagnostics.
+- **Native Android Oboe/AAudio Engine:** Callback-driven C++ engine (`LockFreeRingBuffer.h`, `com.google.oboe:oboe:1.9.3`) delivering `10.7 ms` OS buffering and `19.5–20.6 ms` HAL latency—12.5x lower than standard buffered `AudioTrack` compatibility mode.
+- **Controlled System-Wide Windows Audio Routing:** Optional upstream virtual audio endpoint capture (`Capture.exe --device ...`) paired with an `IAudioClient3` low-latency front renderer (`FrontRenderer.exe`) so front and rear speakers can be time-aligned automatically across browsers, media players, and games.
+- **Encrypted Real-Time UDP (`SLU1`) & Opus Codec:** Hybrid `TLS 1.2+` control plane (`TCP 47832`) + **AES-256-GCM** UDP streaming (`UDP 47833`, `<= 1100 B` non-fragmented packets, 64-packet `ReplayWindow`) alongside Xiph `libopus` (`5 ms` `RESTRICTED_LOWDELAY`, PLC concealment) and legacy `SL01`/`SL02` TCP compatibility.
+- **Bluetooth Classic RFCOMM Fallback (`SLB1`):** Short-range router-free connection for OS-paired devices with mutual **RSA-2048** identity verification and **AES-256-GCM** encryption (never relies on OS Bluetooth pairing alone).
+- **Bidirectional Acoustic Calibration:** Explicitly user-initiated local microphone chirp measurement (`Calibration -> Run Auto Sync Calibration`) computing arrival skew via FFT cross-correlation and saving per-device/per-route offsets in Windows DPAPI.
+- **Loudspeaker Protection:** Android defaults playback routing to `TYPE_BUILTIN_SPEAKER` (*Prefer phone loudspeaker*) so connected Bluetooth earbuds do not hijack rear playback.
+- **5 Operating Modes & 5 DSP Sound Modes:** Separate transport/buffering profiles (`Real-Time`, `Synchronized Cinema`, `Gaming`, `Maximum Stability`, `Compatibility`) from sound profiles (`Cinema`, `Anime`, `Music`, `Gaming`, `Mirror`).
 
 ---
 
 ## Screenshots
 
-### Windows Desktop
+### Windows Desktop (`v0.3.0`)
 | Listening Room (Overview) | Surround Studio |
 |---|---|
 | ![Windows Overview](docs/screenshots/windows/overview.png) | ![Windows Surround Studio](docs/screenshots/windows/studio.png) |
@@ -47,45 +47,48 @@ Watching movies, anime, series, or YouTube on a laptop typically limits audio to
 |---|---|
 | ![Windows Calibration](docs/screenshots/windows/calibration.png) | ![Windows Diagnostics](docs/screenshots/windows/metrics.png) |
 
-### Android Companion
+### Android Companion (`v0.3.0`)
 | Disconnected Home | Connection Approval | Active Speaker |
 |---|---|---|
 | ![Android Home](docs/screenshots/android/home_disconnected.png) | ![Android Approval](docs/screenshots/android/approval_modal.png) | ![Android Active Speaker](docs/screenshots/android/active_speaker.png) |
 
-| Delay Calibration | Trusted Devices | Settings & Stability |
+| Delay Calibration | Trusted Devices | Settings & Operating Modes |
 |---|---|---|
 | ![Android Calibration](docs/screenshots/android/calibration_sheet.png) | ![Android Devices](docs/screenshots/android/devices.png) | ![Android Settings](docs/screenshots/android/settings.png) |
 
 ---
 
-## How It Works
+## Architecture Overview
 
 ```text
-+-----------------------+      UDP 47834 Discovery       +-----------------------+
-|   Windows 11 Laptop   | <----------------------------> |  Android Smartphone   |
-|                       |   RSA-2048 Offer / Approval    |                       |
-|  1. WASAPI Loopback   |                                |  4. Network Receiver  |
-|  2. Rear DSP Engine   |     TCP 47832 (TLS 1.2+ SL01)  |  5. PCM Ring Buffer   |
-|  3. Front Speakers    | =============================> |  6. AudioTrack Output |
-+-----------------------+    Encrypted 48 kHz PCM16      +-----------------------+
+  [Windows Audio Source: Browser / Media / Game]
+        |
+        +--> (Controlled Mode: Virtual Audio Endpoint -> Capture.exe)
+        |          |
+        |          +--> FrontRenderer.exe (IAudioClient3 + Auto Front Delay) --> [Laptop Speakers]
+        |          |
+        |          +--> Surround DSP + PCM16 / Opus + AES-256-GCM (UDP SLU1 / TCP SL02 / BT SLB1)
+        |                    |
+        |                    v
+        +--> [Android Companion: ReplayWindow -> LockFreeRingBuffer -> Oboe/AAudio] --> [Phone Speaker]
 ```
 
-1. **Windows** captures system playback via WASAPI loopback (or a stereo WAV in controlled sync mode) and derives the rear channel while front speakers continue playing locally.
-2. **Discovery & Pairing** exchanges RSA-2048 public identities over the local network, displays a matching verification code on both screens, and delivers a one-time TLS pin and session token.
-3. **Android** receives sequenced 48 kHz PCM frames into a bounded `PcmRingBuffer` and renders them on a dedicated audio thread using `DelayController` clock-drift stabilization.
-
-For wire details, see [Protocol (`SL01`)](docs/PROTOCOL.md) and [Architecture](docs/ARCHITECTURE.md).
+See [Real-Time Audio Engine](docs/REALTIME_AUDIO_ENGINE.md), [UDP Transport](docs/UDP_TRANSPORT.md), [Bluetooth Transport](docs/BLUETOOTH_TRANSPORT.md), and [Protocol](docs/PROTOCOL.md) for wire specifications.
 
 ---
 
 ## Download
 
-Download the latest release from **[GitHub Releases](https://github.com/GKExpo/Surround-Link/releases/latest)**:
+Download builds from **[GitHub Releases](https://github.com/GKExpo/Surround-Link/releases)**:
 
-- **Windows Installer:** [SurroundLink-Setup-x64.exe](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Setup-x64.exe) (Per-user installer, Windows 11 x64)
-- **Windows Portable:** [SurroundLink-Windows-x64.zip](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Windows-x64.zip) (Extract and run `SurroundLink.exe`)
-- **Android Companion:** [SurroundLink-Android-debug.apk](https://github.com/GKExpo/Surround-Link/releases/latest/download/SurroundLink-Android-debug.apk) (Android 10+ / API 29+)
-- **Integrity Checksums:** [SHA256SUMS.txt](https://github.com/GKExpo/Surround-Link/releases/latest/download/SHA256SUMS.txt) (verify via `Get-FileHash <file> -Algorithm SHA256`)
+- **Latest Preview (`v0.3.0` Pre-Release):** [SurroundLink by STC v0.3.0](https://github.com/GKExpo/Surround-Link/releases/tag/v0.3.0)
+- **Latest Stable Baseline (`v0.2.1`):** [SurroundLink by STC v0.2.1](https://github.com/GKExpo/Surround-Link/releases/tag/v0.2.1)
+
+Release assets included in each release:
+- `SurroundLink-Setup-x64.exe` — Windows 11 x64 per-user installer
+- `SurroundLink-Windows-x64.zip` — Windows 11 x64 portable archive
+- `SurroundLink-Android-debug.apk` — Android 10+ (API 29+) companion APK (`arm64-v8a`, `armeabi-v7a`)
+- `SHA256SUMS.txt` — SHA-256 verification checksums (`Get-FileHash <file> -Algorithm SHA256`)
 
 ---
 
@@ -93,11 +96,11 @@ Download the latest release from **[GitHub Releases](https://github.com/GKExpo/S
 
 | Platform | Requirement |
 |---|---|
-| **Windows** | Windows 11 (x64), .NET Framework 4.8 (built into Windows), active audio playback device, Wi-Fi adapter |
-| **Android** | Android 10 (API 29) or newer, Wi-Fi or Mobile Hotspot capability, notification permission (recommended for background controls) |
-| **Network** | Direct Android Mobile Hotspot (router-free), shared local Wi-Fi, or Windows Mobile Hotspot |
+| **Windows** | Windows 11 (x64), .NET Framework 4.8 (built in), active speaker endpoint, Wi-Fi and/or Bluetooth adapter, optional authorized virtual audio endpoint for controlled system-wide front sync |
+| **Android** | Android 10 (API 29) or newer (AAudio/Oboe supported on Android 8.1+ / API 27+), Wi-Fi/Hotspot or Bluetooth Classic, notification permission for background controls |
+| **Network** | Direct Android Mobile Hotspot (router-free), shared local Wi-Fi, Windows Mobile Hotspot, or OS-paired Bluetooth Classic RFCOMM |
 
-Users installing packaged releases do **not** need Python, Android Studio, or development tools.
+Packaged releases bundle CPython `3.11.9`, OpenSSL `3`, `libopus`, and native helpers—users do not need Python or Android Studio installed.
 
 ---
 
@@ -105,102 +108,86 @@ Users installing packaged releases do **not** need Python, Android Studio, or de
 
 ### Windows
 1. Download `SurroundLink-Setup-x64.exe` (or `SurroundLink-Windows-x64.zip`) from [GitHub Releases](https://github.com/GKExpo/Surround-Link/releases).
-2. Verify the downloaded file against the release `SHA256SUMS.txt` using `Get-FileHash <filename> -Algorithm SHA256`.
-3. Run the installer (or extract the ZIP and launch `SurroundLink.exe`).
-   - *Unsigned Preview Notice:* Development installers and executables are currently unsigned and may trigger a Windows Defender SmartScreen prompt (**More info → Run anyway**).
+2. Verify the SHA-256 hash against `SHA256SUMS.txt`.
+3. Run the installer (or extract the portable archive and run `SurroundLink.exe`).
+   - *Unsigned Preview Notice:* Executables and installers are currently unsigned previews and may trigger Windows Defender SmartScreen (**More info → Run anyway**).
 
 ### Android
 1. Download `SurroundLink-Android-debug.apk` from [GitHub Releases](https://github.com/GKExpo/Surround-Link/releases).
-2. Allow installation from your browser or file manager if prompted.
-3. Open **SurroundLink** and grant notification permission when requested so foreground/screen-off playback controls appear.
-   - *Preview Signing Notice:* Preview APKs are debug-signed for evaluation.
+2. Allow installation from your browser or file manager if prompted (installs cleanly over `v0.2.x`).
+3. Launch **SurroundLink** and grant Notification permission (and Nearby/Bluetooth permissions if using Bluetooth RFCOMM).
+   - *Preview Signing Notice:* Preview builds are debug-signed for evaluation.
 
 ---
 
-## Quick Start (Phone Hotspot — Router-Free)
+## Connection & Synchronization Guide
 
-1. Turn on **Mobile Hotspot** on your Android phone and connect your Windows laptop to that Wi-Fi network.
-2. Open **SurroundLink** on Android and keep **Discoverable** enabled.
-3. Launch **SurroundLink** on Windows, confirm the Wi-Fi adapter is selected in **Connectivity**, then open **Overview** and click **Find speakers**.
-4. Select your phone and click **Connect**.
-5. Verify the 8-character code (`XXXX · XXXX`) matches on both screens and tap **Approve** on Android and **Yes** on Windows.
-6. Place your phone behind your listening position, start playing stereo media on Windows (or click **Test rear chime** in **Surround Studio**), and adjust **Rear volume**, **Surround intensity**, **Playback stability**, or **Delay** calibration.
+### Quick Start (Wi-Fi / Phone Hotspot)
+1. Enable **Mobile Hotspot** on your Android phone and connect your Windows laptop to it (or connect both to the same private Wi-Fi router).
+2. On Android, keep **Discoverable** turned on. Keep **Prefer phone loudspeaker** enabled if headphones are paired.
+3. On Windows, select the matching adapter in **Connectivity**, verify **Real-time transport & codec** (`Automatic` uses low-latency UDP AES-GCM), and click **Find speakers** on **Overview**.
+4. Select your phone, click **Connect**, verify the matching 8-character approval code (`XXXX · XXXX`) on both screens, and approve.
 
----
+### Controlled System-Wide Audio Routing (For Automatic Front/Rear Sync)
+1. Standard Windows WASAPI loopback cannot delay laptop speakers. To enable automatic front/rear alignment across browsers, media players, and games:
+2. Open **Connectivity → Controlled System-Wide Audio Routing**, check the routing toggle, select an authorized virtual audio endpoint (e.g., `Steam Streaming Speakers` if installed, or user-installed licensed software such as VB-CABLE) as the **Virtual capture endpoint**, and select your real laptop speakers as **Physical front speakers** (SurroundLink enforces strict feedback-loop protection so they cannot match).
+3. Open **Windows Sound settings** (button provided) and set that virtual audio endpoint as Windows' default playback device while SurroundLink is active.
+4. *(Driver note:* SurroundLink does not bundle or install third-party virtual audio drivers automatically; see [Virtual Audio Device Strategy](docs/VIRTUAL_AUDIO_DEVICE.md) for the planned proprietary SysVAD kernel driver.*)
 
-## Audio Modes & Stability Profiles
+### Bluetooth Classic RFCOMM (Router-Free Short Range)
+1. Pair your Windows PC and Android phone once in standard **Windows Bluetooth settings** & Android Bluetooth settings.
+2. Enable **Bluetooth mode** on the Android Home screen (grant Bluetooth permissions when prompted).
+3. On Windows **Connectivity → Bluetooth Classic RFCOMM**, click **Refresh paired Bluetooth**, select your phone, and click **Connect via Bluetooth**.
+4. Verify the RSA-authenticated 8-character approval code on Android (or auto-approve once trusted). All Bluetooth audio uses `Opus`/`PCM16` wrapped in per-session AES-256-GCM encryption.
 
-### Sound Modes (Windows → Surround Studio)
-- **Cinema:** Warm stereo ambience extraction (`120 Hz–7 kHz` bandpass) tuned for movies and shows.
-- **Anime:** Wider rear presence (`90 Hz–10 kHz`) for animation soundtracks and effects.
-- **Music:** Gentle `5 kHz` low-pass rear ambience preserving front stereo imaging.
-- **Gaming:** Zero-filter raw `(L - R) / 2` side extraction for minimal processing delay.
-- **Mirror:** Mono `(L + R) / 2` feed (not surround) for verifying wireless audio path and sync.
-
-### Playback Stability Profiles (Android → Settings)
-- **Automatic (Recommended):** Adapts buffering (`50–220 ms`) based on measured network jitter and underruns.
-- **Ultra Low Latency (~35 ms, Experimental)** / **Low Latency (~55 ms)** / **Balanced (~90 ms)** / **Smooth Audio (~150 ms)** / **Maximum Stability (~240 ms):** Fixed buffer targets trading latency for wireless resilience.
-
----
-
-## Audio Synchronization & Calibration
-
-- **Positive Delay (`+0` to `+500 ms`):** Accumulates additional audio cleanly in Android's `PcmRingBuffer` before playback.
-- **Negative Delay (`-1` to `-500 ms`):** In system WASAPI loopback mode, Windows renders laptop front speakers immediately, so negative trim can only reduce Android's existing receiver buffer down to a safe `25 ms` floor (preventing frame-drop stuttering). Full `-500 ms` negative compensation is supported in controlled `--wav` playback mode by delaying front output.
-- **Smooth Transitions:** Moderate adjustments slew smoothly via bounded playback-rate control (`±1.2%`); large jumps perform a single controlled fade transition.
-
-See [Audio Stability](docs/AUDIO_STABILITY.md) and [Audio Synchronization](docs/AUDIO_SYNCHRONIZATION.md) for engineering details.
+### Auto Sync Calibration (Optional Local Microphone Check)
+1. While connected, open **Calibration**, place your phone where you listen, switch **Surround Studio** to `Mirror` (or test in `Cinema`), and click **Run Auto Sync Calibration**.
+2. SurroundLink plays an isolated chirp on the laptop speakers and 1.0 s later on the phone, computes arrival skew via FFT cross-correlation, applies bidirectional compensation, and saves the offset per device and route.
 
 ---
 
-## Connection Modes
+## Operating Modes & Sound Modes
 
-| Mode | Router Required | Status | Notes |
-|---|---|---|---|
-| **Android Phone Hotspot** | No | **Hardware Verified** | Recommended router-free mode; retains cellular/laptop internet where supported |
-| **Existing Shared Wi-Fi** | Yes | **Implemented** | Both devices on the same subnet with UDP 47834 & TCP 47832 reachable |
-| **Windows Mobile Hotspot** | No | **Guided Workflow** | Enable Windows Mobile Hotspot from Settings, connect phone, refresh adapters |
-| **Manual IP / Ticket** | Optional | **Implemented** | Fallback under Android *Manual or private Wi-Fi connection* |
-| **Windows Automatic Wi-Fi Direct** | No | **Unresolved / Blocked** | `PrivateNetwork.exe` times out when `Local Area Connection* 4` is already active |
+### Operating Modes (`Overview` on Windows / `Settings` on Android)
+- **Real-Time:** `Oboe/AAudio` + encrypted `UDP 5 ms` (`18 ms` target ring, `10–45 ms`).
+- **Synchronized Cinema (Default):** `Oboe/AAudio` + `UDP 5 ms` + automatic front/rear compensation (`28 ms` target ring, `16–75 ms`).
+- **Gaming:** Minimal `14 ms` target ring (`8–35 ms`) with `Oboe/AAudio` + `UDP 5 ms`.
+- **Maximum Stability:** Wider adaptive `AudioTrack` buffer (`110–240 ms`) for congested Wi-Fi.
+- **Compatibility:** Preserved `v0.2.1` encrypted TCP (`SL01`) + standard `AudioTrack` behavior.
+
+### DSP Sound Modes (`Surround Studio`)
+- **Cinema (`120 Hz–7 kHz`)** · **Anime (`90 Hz–10 kHz`)** · **Music (`5 kHz` low-pass)** · **Gaming (zero-filter `(L - R)/2`)** · **Mirror (`(L + R)/2` sync/path verification)**.
 
 ---
 
 ## Troubleshooting
 
-- **Phone not discovered:** Ensure both devices are on the same hotspot/Wi-Fi subnet, **Discoverable** is enabled on Android, and Windows **Connectivity** has the active Wi-Fi adapter selected.
-- **Connection blocked or times out:** Allow `SurroundLink` / bundled `python.exe` on Private/local networks if Windows Defender Firewall prompts, or switch your Phone Hotspot Wi-Fi profile in Windows from **Public** to **Private**.
-- **Audio stutters on congested Wi-Fi:** Switch Android **Settings → Playback stability** to **Smooth Audio** or **Maximum Stability**.
-- **No rear audio during dialogue:** Mono-centered speech cancels in `(L - R) / 2` surround modes; switch temporarily to **Mirror** or play stereo music/movies, or click **Test rear chime**.
-
----
-
-## Privacy & Security
-
-- All audio capture, DSP, pairing, and encrypted streaming run strictly on your local network.
-- No cloud servers, telemetry uploads, user accounts, or subscriptions.
-- Trusted computer/speaker fingerprints are stored locally (`AndroidKeyStore` / Windows DPAPI `CurrentUser`), never in plaintext pairing logs.
+- **Bluetooth earbuds steal rear phone audio:** Keep **Settings → Prefer phone loudspeaker** enabled on Android.
+- **UDP blocked on Public Hotspot Wi-Fi:** Ensure Windows Firewall permits `SurroundLink` / bundled `python.exe` or switch the Wi-Fi profile from **Public** to **Private**; UDP outbound pinhole punching handles standard firewall rules automatically.
+- **Calibration fails with low SNR:** Raise phone/laptop speaker volume or reduce room noise before clicking **Run Auto Sync Calibration**; SurroundLink never fabricates offsets from noisy readings.
 
 ---
 
 ## Known Limitations
 
-- Windows installer and executable are currently unsigned (SmartScreen warning expected).
-- Android APK is debug-signed for preview testing.
-- Windows automatic Wi-Fi Direct (`PrivateNetwork.exe`) remains unresolved on test hardware when Windows Mobile Hotspot holds the virtual adapter.
-- Acoustic front/rear synchronization has not yet been independently measured with an external microphone.
-- System-wide WASAPI loopback cannot delay laptop front speakers independently without a future signed virtual audio driver.
+- Windows installer/executables are unsigned previews (SmartScreen prompt expected); Android APK is debug-signed.
+- Human-ear listening confirmation on real movies/games and live OS-paired Bluetooth RFCOMM audio benchmarks remain **pending**.
+- Samsung `SM-A166P` disables public A2DP Sink and LE Audio/BAP APIs; Bluetooth mode uses **Classic RFCOMM (`SLB1`)**.
+- System-wide front delay compensation requires an already-authorized virtual audio endpoint until a signed SysVAD driver is completed.
+- Automatic Windows Wi-Fi Direct (`PrivateNetwork.exe`) remains blocked on the test laptop while Windows Mobile Hotspot holds the virtual adapter.
 
-See [Known Issues](docs/KNOWN_ISSUES.md) for full details.
+See [Known Issues](docs/KNOWN_ISSUES.md) and [Test Results](docs/TEST_RESULTS.md) for measured hardware evidence.
 
 ---
 
 ## Developer & Technical Documentation
 
-- [Architecture](docs/ARCHITECTURE.md) · [Protocol (`SL01`)](docs/PROTOCOL.md) · [Audio Stability](docs/AUDIO_STABILITY.md) · [Audio Synchronization](docs/AUDIO_SYNCHRONIZATION.md)
-- [Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md) · [Test Results](docs/TEST_RESULTS.md) · [Testing Guide](docs/TESTING.md) · [Release Guide](docs/RELEASE_GUIDE.md)
-- [Changelog](CHANGELOG.md) · [Project Status](PROJECT_STATUS.md) · [Implementation Plan](IMPLEMENTATION_PLAN.md) · [AI Context](AI_CONTEXT.md) · [AI Handover](AI_HANDOVER.md)
+- [Real-Time Audio Engine](docs/REALTIME_AUDIO_ENGINE.md) · [Virtual Audio Device](docs/VIRTUAL_AUDIO_DEVICE.md) · [UDP Transport](docs/UDP_TRANSPORT.md) · [Opus Codec](docs/OPUS_CODEC.md) · [Bluetooth Transport](docs/BLUETOOTH_TRANSPORT.md)
+- [Audio Synchronization](docs/AUDIO_SYNCHRONIZATION.md) · [Audio Stability](docs/AUDIO_STABILITY.md) · [Acoustic Calibration](docs/ACOUSTIC_CALIBRATION.md) · [Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md)
+- [Test Results](docs/TEST_RESULTS.md) · [Known Issues](docs/KNOWN_ISSUES.md) · [Release Guide](docs/RELEASE_GUIDE.md) · [Changelog](CHANGELOG.md)
+- Continuity: [AI Context](AI_CONTEXT.md) · [AI Handover](AI_HANDOVER.md) · [Project Status](PROJECT_STATUS.md) · [Implementation Plan](IMPLEMENTATION_PLAN.md)
 
-### Build from Source
+### Build & Test from Source
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -214,4 +201,4 @@ python -m unittest discover -s tests -v
 ## Ownership & Licensing
 
 **SurroundLink by STC** — Copyright © 2026 STC (Shardul Technologies Corporation).  
-Proprietary software draft terms and third-party dependency notices are provided in [EULA Draft](docs/EULA_DRAFT.md) and [Third-Party Notices](docs/THIRD_PARTY_NOTICES.md).
+Proprietary software draft terms and bundled upstream notices (`CPython`, `OpenSSL`, `libopus`, `Oboe`, `.NET WPF`, `Inno Setup`, and MIT-licensed SysVAD sample attribution) are documented in [EULA Draft](docs/EULA_DRAFT.md) and [Third-Party Notices](docs/THIRD_PARTY_NOTICES.md).

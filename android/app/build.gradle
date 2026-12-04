@@ -11,10 +11,26 @@ android {
         applicationId 'online.shardul.surroundlink'
         minSdk 29
         targetSdk 35
-        versionCode 3
-        versionName '0.2.1'
+        versionCode 4
+        versionName '0.3.0'
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
-    buildFeatures { compose true }
+    buildFeatures {
+        compose true
+        prefab true
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
     signingConfigs { debug {
         storeFile rootProject.file('build/debug.keystore')
         storePassword 'android'
@@ -27,4 +43,5 @@ android {
 dependencies {
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.compose.material3:material3:1.3.1'
+    implementation 'com.google.oboe:oboe:1.9.3'
 }

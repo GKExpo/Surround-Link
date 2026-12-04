@@ -3,18 +3,16 @@
 **Organization:** STC — Shardul Technologies Corporation  
 **Repository:** https://github.com/GKExpo/Surround-Link (`main`)
 
-## Architecture Summary
-- **Windows Desktop (`windows/desktop/`):** Native .NET Framework 4.8 WPF application (`SurroundLink.exe`, `Shell.xaml`, `Desktop.cs`, `Pairing.cs`, `TrustedStore.cs`, `ProcessGroup.cs`) compiled via `csc.exe` and packaged by `windows/package.ps1` with embeddable CPython 3.11.9, bundled OpenSSL 3, `Capture.exe`, `PrivateNetwork.exe`, and Inno Setup 6 (`SurroundLink-Windows-x64.zip`, `SurroundLink-Setup-x64.exe`).
-- **Windows Audio Host (`windows/host.py`, `Capture.cs`, `front.py`):** Captures 48 kHz WASAPI loopback (`Capture.exe` with `timeBeginPeriod(1)` and preallocated buffers) or stereo WAV (`--wav` supporting `-500..+500 ms` relative front/rear delay), runs 5 DSP modes (`Cinema`, `Anime`, `Music`, `Gaming`, `Mirror`) with click-free gain ramping, test chime, and PCM RMS meters, and streams sample-timeline-paced 48 kHz PCM16 over `TLS 1.2+` TCP 47832 (`SL01`).
-- **Android Companion (`android/`):** Kotlin + Jetpack Compose Material 3 (`MainActivity.kt`, `TrustedComputers.kt`) + decoupled audio engine (`Nearby.java`, `Receiver.java`, `PcmRingBuffer.java`, `DelayController.java`, `StabilityProfile.java`, `SpeakerService.java`, `Wire.java`) targeting API 35 (min API 29), built via Gradle 8.13 / AGP 8.9.1.
-- **Decoupled Playback Pipeline:** Network RX thread writes sequenced PCM16 into a `2,000 ms` `PcmRingBuffer`; urgent-priority playback worker prebuffers to the active `StabilityProfile` (`Automatic` 50–220 ms default) + manual delay (`-500..+500 ms`) and drives `AudioTrack` with PI clock-drift resampling (`±0.2%`) and smooth calibration slewing (`±1.2%`).
-- **Discovery & Pairing (`UDP 47834`):** `Pairing.cs` sends `SLD1` to subnet broadcast and IPv4 gateways; `Nearby.java` responds with signed `PHONE` identity (RSA-2048 in `AndroidKeyStore`), presents 8-character approval code (or auto-approves trusted hosts), and receives the TLS pin + session token via RSA-OAEP-SHA1.
+## Architecture Summary (`v0.3.0`)
+- **Windows Desktop (`windows/desktop/`):** Native .NET Framework 4.8 WPF UI (`SurroundLink.exe` v0.3.0.0) with Operating Modes, Transport/Codec selectors, Controlled Audio Routing selectors + feedback-loop guard, Bluetooth RFCOMM controls, Auto Sync Calibration wizard, and DPAPI `TrustedStore.cs` (per-device/per-route saved calibration offsets). Packaged by `windows/package.ps1` with CPython 3.11.9, OpenSSL 3, `libopus-0.dll` (`1.6.1`), `Capture.exe`, `FrontRenderer.exe`, `BluetoothHelper.exe`, `PrivateNetwork.exe`, and Inno Setup 6.
+- **Windows Real-Time Engine (`windows/`):** `Capture.cs` (`--list-devices`, `--device`, `--mic`), `FrontRenderer.cs` (`IAudioClient3` `10 ms` period, `30 ms` safety ring, MMCSS `"Pro Audio"`), `host.py` (`SL01`/`SL02`, bidirectional `compute_auto_front_delay`, `CALIBRATE_PAIR`), `calibration.py` (FFT chirp cross-correlation), `crypto_gcm.py`, `opus_codec.py`, and `transports/` (`TcpAudioTransport`, `UdpAudioTransport` `SLU1`, `BluetoothAudioTransport` `SLB1`).
+- **Android Companion (`android/`):** Kotlin/Compose M3 (`MainActivity.kt`, `versionCode 4`, `versionName 0.3.0`), NDK `27.0.12077973` + CMake `3.22.1` native `libsurroundlink_native.so` (`LockFreeRingBuffer.h`, `OboeAudioEngine.cpp` via Oboe `1.9.3`, `OpusCodec.cpp` via `libopus 1.5.2`, `16 KB` aligned), `AudioTrackBackend` low-latency/compat fallbacks, `ReplayWindow.java`, `BluetoothServer.java`, and loudspeaker-first routing (`TYPE_BUILTIN_SPEAKER`).
+- **Virtual Audio Strategy:** Validated via `Steam Streaming Speakers` loopback; long-term SysVAD plan/scaffold in `docs/VIRTUAL_AUDIO_DEVICE.md` & `windows/driver/sysvad/`.
 
 ## Key Build & Test Commands
-- `python -m unittest discover -s tests -v` — 9 Python unit & TLS loopback tests.
-- `.\tests\android-wire.ps1` — JVM wire format (`WireTest`) and audio engine (`AudioEngineTest`) tests.
-- `.\windows\package.ps1` — Builds `SurroundLink.exe`, portable ZIP, and Inno Setup installer.
-- `.\android\build.ps1` — Builds and verifies `SurroundLink-Android-debug.apk`.
+- `python -m unittest discover -s tests -v` — 14 Python tests (`test_host.py`, `test_session.py`, `test_v030.py`).
+- `.\tests\android-wire.ps1` — JVM `WireTest` + `AudioEngineTest` (`PcmRingBuffer`, `DelayController`, `ReplayWindow`, `OperatingMode`).
+- `.\windows\package.ps1` / `.\android\build.ps1` — Windows EXE/ZIP/Setup & Android APK.
 
 ## Continuity References
-- `AGENTS.md`, `AI_HANDOVER.md`, `PROJECT_STATUS.md`, `IMPLEMENTATION_PLAN.md`, `docs/AUDIO_STABILITY.md`, `docs/AUDIO_SYNCHRONIZATION.md`, `docs/PERFORMANCE_BENCHMARKS.md`, `docs/TEST_RESULTS.md`.
+- `AGENTS.md`, `AI_HANDOVER.md`, `PROJECT_STATUS.md`, `IMPLEMENTATION_PLAN.md`, `docs/REALTIME_AUDIO_ENGINE.md`, `docs/PERFORMANCE_BENCHMARKS.md`, `docs/TEST_RESULTS.md`.

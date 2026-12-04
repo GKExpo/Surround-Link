@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -12,6 +13,8 @@ namespace SurroundLink {
     public string Alias;
     public DateTime LastSeenUtc;
     public bool AutoConnect;
+    public string BluetoothAddress = "";
+    public Dictionary<string, double> CalibrationOffsets = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
     public string DisplayName { get { return string.IsNullOrWhiteSpace(Alias) ? Name : Alias; } }
  }
 
@@ -77,9 +80,63 @@ namespace SurroundLink {
         Save();
     }
 
+    public void SetBluetoothAddress(string fingerprint, string btAddress) {
+        var existing = Find(fingerprint);
+        if (existing == null) return;
+        existing.BluetoothAddress = (btAddress ?? "").Trim();
+        Save();
+    }
+
+    public void SetCalibrationOffset(string fingerprint, string routeKey, double offsetMs) {
+        var existing = Find(fingerprint);
+        if (existing == null || string.IsNullOrWhiteSpace(routeKey)) return;
+        existing.CalibrationOffsets[routeKey.Trim()] = offsetMs;
+        Save();
+    }
+
+    public double GetCalibrationOffset(string fingerprint, string routeKey) {
+        var existing = Find(fingerprint);
+        if (existing == null || string.IsNullOrWhiteSpace(routeKey)) return 0.0;
+        double val;
+        return existing.CalibrationOffsets.TryGetValue(routeKey.Trim(), out val) ? val : 0.0;
+    }
+
+    public void ClearCalibrationOffsets(string fingerprint) {
+        var existing = Find(fingerprint);
+        if (existing == null) return;
+        existing.CalibrationOffsets.Clear();
+        Save();
+    }
+
     public void Remove(string fingerprint) {
         if (devices.RemoveAll(d => string.Equals(d.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase)) > 0)
             Save();
+    }
+
+    static string EncodeOffsets(Dictionary<string, double> map) {
+        if (map == null || map.Count == 0) return "";
+        var parts = new List<string>();
+        foreach (var kv in map) {
+            parts.Add(Convert.ToBase64String(Encoding.UTF8.GetBytes(kv.Key)) + "=" + kv.Value.ToString("F2", CultureInfo.InvariantCulture));
+        }
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join(";", parts)));
+    }
+
+    static Dictionary<string, double> DecodeOffsets(string b64) {
+        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(b64)) return map;
+        try {
+            var raw = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+            foreach (var item in raw.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) {
+                var idx = item.IndexOf('=');
+                if (idx <= 0) continue;
+                var key = Encoding.UTF8.GetString(Convert.FromBase64String(item.Substring(0, idx)));
+                double val;
+                if (double.TryParse(item.Substring(idx + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out val))
+                    map[key] = val;
+            }
+        } catch { }
+        return map;
     }
 
     void Load() {
@@ -91,16 +148,19 @@ namespace SurroundLink {
             var text = Encoding.UTF8.GetString(plain);
             foreach (var raw in text.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)) {
                 var p = raw.Split('|');
-                if (p.Length != 5) continue;
+                if (p.Length < 5) continue;
                 long ticks;
                 if (!long.TryParse(p[3], out ticks)) continue;
-                devices.Add(new TrustedDevice {
+                var td = new TrustedDevice {
                     Fingerprint = p[0],
                     Name = Encoding.UTF8.GetString(Convert.FromBase64String(p[1])),
                     Alias = Encoding.UTF8.GetString(Convert.FromBase64String(p[2])),
                     LastSeenUtc = new DateTime(ticks, DateTimeKind.Utc),
-                    AutoConnect = p[4] == "1"
-                });
+                    AutoConnect = p[4] == "1",
+                    BluetoothAddress = p.Length >= 6 ? Encoding.UTF8.GetString(Convert.FromBase64String(p[5])) : "",
+                    CalibrationOffsets = p.Length >= 7 ? DecodeOffsets(p[6]) : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                };
+                devices.Add(td);
             }
         } catch (CryptographicException) {
         } catch (FormatException) {
@@ -115,7 +175,9 @@ namespace SurroundLink {
               .Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(d.Name ?? ""))).Append('|')
               .Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(d.Alias ?? ""))).Append('|')
               .Append(d.LastSeenUtc.Ticks).Append('|')
-              .Append(d.AutoConnect ? "1" : "0").Append('\n');
+              .Append(d.AutoConnect ? "1" : "0").Append('|')
+              .Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(d.BluetoothAddress ?? ""))).Append('|')
+              .Append(EncodeOffsets(d.CalibrationOffsets)).Append('\n');
         }
         var plain = Encoding.UTF8.GetBytes(sb.ToString());
         var cipher = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);

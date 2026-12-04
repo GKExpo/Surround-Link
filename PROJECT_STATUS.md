@@ -1,16 +1,15 @@
 # SurroundLink by STC — Project Status
-Last updated: 2026-12-03 (`v0.2.1`). Verification labels: `BUILD_VERIFIED`, `UNIT_TESTED`, `INTEGRATION_TESTED`, `HARDWARE_VERIFIED`, `VISUALLY_VERIFIED`, `BLOCKED`, `PLANNED`.
+Last updated: 2026-12-04 (`v0.3.0`). Verification labels: `BUILD_VERIFIED`, `UNIT_TESTED`, `HARDWARE_VERIFIED`, `VISUALLY_VERIFIED`, `BLOCKED`, `PENDING_OWNER`.
 
 | Feature | Status | Verification Evidence | Remaining Work |
 |---|---|---|---|
-| Native WPF desktop (`SurroundLink.exe` v0.2.1) | `VISUALLY_VERIFIED` | Compiled `.NET 4.8` (`92,672` bytes); debounced delay slider; window restore/taskbar fix; 6 screenshots inspected | Interactive end-to-end GUI session against live phone |
-| Portable Windows ZIP (`SurroundLink-Windows-x64.zip` v0.2.1) | `BUILD_VERIFIED` | Built via `package.ps1` (`14,410,492` bytes) with CPython 3.11.9 & OpenSSL | Independent extraction verify on downloaded release asset |
-| Per-user Windows installer (`SurroundLink-Setup-x64.exe` v0.2.1) | `BUILD_VERIFIED` | Built by Inno Setup 6 (`13,200,925` bytes); `NotSigned` | Interactive install/uninstall QA; owner signing cert |
-| Windows capture & host pacing (`Capture.cs`, `host.py`) | `UNIT_TESTED` / `HARDWARE_VERIFIED` | `timeBeginPeriod(1)`, preallocated buffers, sample-count loopback timestamps, `-500..+500 ms` `--wav` delay; 9/9 Python tests pass | Controlled `--wav` external-mic alignment test |
-| Decoupled Android audio engine (`PcmRingBuffer`, `DelayController`, `Receiver`) | `UNIT_TESTED` / `HARDWARE_VERIFIED` | `AudioEngineTest` + `WireTest` pass; **`0` AudioTrack underruns** across `9,000`-frame delay sweep (`-200..+350 ms`) & `10-min` (`59,800`-frame) Phone Hotspot run | Owner human-ear listening confirmation |
-| Playback Stability Profiles (`Automatic` + 5 fixed) | `HARDWARE_VERIFIED` / `VISUALLY_VERIFIED` | `Automatic` adapted cleanly (`50–220 ms`, `9–11 ms` jitter, `864 ppm` drift over 10 min); Settings UI screenshot verified | User subjective comparison across profiles |
-| UDP 47834 discovery, RSA approval & trusted reconnection | `HARDWARE_VERIFIED` | Tested Dell <-> Galaxy SM-A166P over Phone Hotspot (`SLD1`/`PHONE`/`OFFER`/`ACCEPT`/`KEY`, DPAPI `TrustedStore` & `TrustedComputers`) | Test explicit `REJECT` flow from UI |
-| Modernized Android app (`MainActivity.kt` v0.2.1) | `VISUALLY_VERIFIED` / `HARDWARE_VERIFIED` | Gradle 8.13 (`versionCode=3`, `versionName=0.2.1`), `apksigner` pass, installed on SM-A166P; screenshots inspected | Release keystore signing |
-| Screen-off Android playback & concurrent internet | `HARDWARE_VERIFIED` | `2 min` locked screen inside 10-min run (`18,000 -> 30,000` frames) with `0` underruns; `TCP 443` concurrent internet `True` | Test incoming phone call focus interruption |
-| Windows Wi-Fi Direct (`PrivateNetwork.exe`) | `BLOCKED` | Timed out after 12 s while `Local Area Connection* 4` (`Wi-Fi Direct Virtual Adapter #4`) is `Up` at `72.2 Mbps` | Disable Mobile Hotspot and test interactively |
-| Human-ear audible playback & acoustic mic sync | `PLANNED` | `AudioTrack` delivery (`0` underruns / 10 min) verified; human-ear & mic measurements pending | Owner listening test & external mic impulse capture |
+| **Android Native Oboe/AAudio Engine (`v0.3.0`)** | `HARDWARE_VERIFIED` | NDK `27.0` CMake build; `AAudio LowLatency/Shared` `10.7 ms` buf, `19.5–20.6 ms` HAL (`12.5x` < `v0.2.1` `244.2 ms`), `0` overflows | Release keystore signing |
+| **AudioTrack Low-Latency & Compat Fallbacks** | `HARDWARE_VERIFIED` | `AudioTrack/LowLatency` (`85 ms` buf, `99.2 ms` HAL); `Compatibility` (`171 ms` buf, `244.2 ms` HAL) verified on `SM-A166P` | — |
+| **Windows Controlled Front (`FrontRenderer.exe` + `Capture.exe`)** | `HARDWARE_VERIFIED` | `IAudioClient3` `10 ms` period, `0` underruns; `Steam Streaming Speakers` loopback -> `Realtek` verified cleanly | EV-signed proprietary `SurroundLinkVAD` driver |
+| **Encrypted Real-Time UDP (`SLU1`) & ReplayWindow** | `UNIT_TESTED` / `HARDWARE_VERIFIED` | `test_v030.py` + `AudioEngineTest` pass; `0` loss / `0` OOO / `<= 1100 B` over hotspot with Public firewall hole punch | LAN router-based multi-hop test |
+| **Xiph `libopus` (`5 ms` LowDelay + PLC)** | `UNIT_TESTED` / `HARDWARE_VERIFIED` | `61 B` / `77.4 µs` micro-bench pass; `test_v030.py` pass; live `SM-A166P` UDP Opus stream verified (`0` loss, `0.63 ms` chirp spread) | — |
+| **Acoustic Auto Sync Calibration & Bidirectional Sync** | `HARDWARE_VERIFIED` | `-1.04 ms` on `Steam` controlled Trial 1 (`0` underruns); `+9.01 ms` median in `Cinema` mode; `+16.11 ms` in Opus 1st-step; rejected silence in unit test | Multi-pass chirp polish for noisy rooms |
+| **Bluetooth Classic RFCOMM (`SLB1`)** | `BUILD_VERIFIED` | `SM-A166P` A2DP/LE Sink audited `false`; `BluetoothHelper.exe --list` verified on Dell G15; RSA-2048 + AES-256-GCM stack built | `PENDING_OWNER`: OS Bluetooth pairing & live RFCOMM benchmark |
+| **Windows WPF App & Installer (`v0.3.0`)** | `VISUALLY_VERIFIED` / `BUILD_VERIFIED` | `SurroundLink.exe` (`0.3.0`), ZIP (`14.08 MB`), Setup EXE (`12.85 MB`), `SHA256SUMS.txt`, 7 Windows & Android screenshots verified | Owner Authenticode signing certificate |
+| **SysVAD Virtual Driver Plan & Scaffold** | `BUILD_VERIFIED` (docs) | `docs/VIRTUAL_AUDIO_DEVICE.md` & `windows/driver/sysvad/*` authored cleanly | Build/HLK test in isolated VM + EV Attestation |
+| **Human-Ear Audible Confirmation** | `PENDING_OWNER` | Acoustic mic & hardware telemetry verified; human listening not inferred from telemetry | Owner real-room movie/game listening check |

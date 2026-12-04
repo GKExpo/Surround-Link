@@ -138,10 +138,32 @@ public class AudioEngineTest {
         check(dc.getBaselineBufferMs() > 80, "Sustained jitter/underruns should step up Automatic buffer");
     }
 
+    static void testReplayWindowAndOperatingModes() {
+        online.shardul.surroundlink.transport.ReplayWindow rw = new online.shardul.surroundlink.transport.ReplayWindow();
+        check(rw.accept(10) == online.shardul.surroundlink.transport.ReplayWindow.ACCEPT_IN_ORDER, "Initial packet");
+        check(rw.accept(11) == online.shardul.surroundlink.transport.ReplayWindow.ACCEPT_IN_ORDER, "In-order packet");
+        check(rw.accept(11) == online.shardul.surroundlink.transport.ReplayWindow.REJECT_REPLAY_OR_TOO_OLD, "Duplicate replay must be rejected");
+        check(rw.accept(15) == online.shardul.surroundlink.transport.ReplayWindow.ACCEPT_IN_ORDER, "Jump to 15 records 3 missing");
+        check(rw.getLostCount() == 3, "Expected 3 lost before out-of-order fill");
+        check(rw.accept(13) == online.shardul.surroundlink.transport.ReplayWindow.ACCEPT_OUT_OF_ORDER, "In-window OOO accepted");
+        check(rw.getLostCount() == 2 && rw.getOutOfOrderCount() == 1, "Lost count decrements when OOO arrives");
+        check(rw.accept(13) == online.shardul.surroundlink.transport.ReplayWindow.REJECT_REPLAY_OR_TOO_OLD, "Replay of OOO packet rejected");
+        check(rw.accept(100) == online.shardul.surroundlink.transport.ReplayWindow.ACCEPT_IN_ORDER, ">64 shift clears old window");
+        check(rw.accept(20) == online.shardul.surroundlink.transport.ReplayWindow.REJECT_REPLAY_OR_TOO_OLD, "Too-old packet rejected");
+
+        DelayController rt = new DelayController(StabilityProfile.AUTOMATIC, 0, true);
+        rt.setOperatingMode(OperatingMode.REAL_TIME, true);
+        check(rt.getTargetBufferMs() == OperatingMode.REAL_TIME.initialBufferMs, "REAL_TIME uses low initial target");
+        rt.setOperatingMode(OperatingMode.GAMING, false);
+        rt.setRequestedDelayMs(-100);
+        check(rt.getDesiredTargetBufferMs() == DelayController.MIN_LOW_LATENCY_BUFFER_MS, "GAMING low-latency floor is 8 ms");
+    }
+
     public static void main(String[] args) {
         testRingBufferWraparoundAndOverflow();
         testUnderrunConcealmentAndRecovery();
         testDelayControllerAndStability();
+        testReplayWindowAndOperatingModes();
         System.out.println("Android audio engine tests passed");
     }
 }

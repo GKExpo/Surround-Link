@@ -118,29 +118,49 @@ private val Danger = Color(0xFFE06C75)
 private data class OfferState(
     val host: String,
     val code: String,
-    val fingerprint: String
+    val fingerprint: String,
+    val isBluetooth: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
 
     private var currentTab by mutableIntStateOf(0)
     private var discoverable by mutableStateOf(true)
+    private var btDiscoverable by mutableStateOf(false)
     private var deviceName by mutableStateOf(Build.MODEL ?: "Android Speaker")
     private var autoApproveTrusted by mutableStateOf(true)
     private var keepScreenOn by mutableStateOf(false)
+    private var preferBuiltinSpeaker by mutableStateOf(true)
     private var stabilityProfile by mutableStateOf(StabilityProfile.AUTOMATIC)
+    private var operatingMode by mutableStateOf(OperatingMode.SYNCHRONIZED_CINEMA)
+    private var enginePref by mutableStateOf(Receiver.EnginePreference.AUTO)
     private var pendingOffer by mutableStateOf<OfferState?>(null)
     private var rememberOffer by mutableStateOf(true)
     private var discoveryError by mutableStateOf<String?>(null)
+    private var btStatusText by mutableStateOf<String?>(null)
     private var showManualSheet by mutableStateOf(false)
     private var showCalibrationSheet by mutableStateOf(false)
     private var snapshot by mutableStateOf(SpeakerService.snapshot())
     private var trustedList by mutableStateOf<List<TrustedComputer>>(emptyList())
 
     private var nearby: Nearby? = null
+    private var btServer: BluetoothServer? = null
     private var cm: ConnectivityManager? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingWifiJoin: (() -> Unit)? = null
+
+    private val btPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val ok = results.values.all { it }
+        if (ok) {
+            startBluetoothServer()
+        } else {
+            btDiscoverable = false
+            prefs().edit().putBoolean("bt_discoverable", false).apply()
+            discoveryError = "Bluetooth permissions are required to accept direct Bluetooth connections."
+        }
+    }
 
     private val notifLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -179,6 +199,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (discoverable) startDiscovery()
+        if (btDiscoverable) enableBluetoothListener(true)
 
         setContent {
             val scheme = darkColorScheme(
@@ -217,10 +238,18 @@ class MainActivity : ComponentActivity() {
         val p = prefs()
         deviceName = p.getString("device_name", Build.MODEL ?: "Android Speaker") ?: "Android Speaker"
         discoverable = p.getBoolean("discoverable_default", true)
+        btDiscoverable = p.getBoolean("bt_discoverable", false)
         autoApproveTrusted = p.getBoolean("auto_approve_trusted", true)
         keepScreenOn = p.getBoolean("keep_screen_on", false)
+        preferBuiltinSpeaker = p.getBoolean("prefer_builtin_speaker", true)
         stabilityProfile = StabilityProfile.fromId(p.getString("stability_profile", StabilityProfile.AUTOMATIC.id))
+        operatingMode = OperatingMode.fromId(p.getString("operating_mode", OperatingMode.SYNCHRONIZED_CINEMA.id))
+        enginePref = Receiver.EnginePreference.fromId(p.getString("engine_pref", Receiver.EnginePreference.AUTO.id))
         SpeakerService.stabilityProfile = stabilityProfile
+        SpeakerService.operatingMode = operatingMode
+        SpeakerService.operatingModeLabel = operatingMode.label
+        SpeakerService.enginePreference = enginePref
+        SpeakerService.preferBuiltinSpeaker = preferBuiltinSpeaker
         SpeakerService.trim = p.getInt("trim_ms", 0)
         SpeakerService.gain = p.getFloat("rear_gain", 0.75f)
         snapshot = SpeakerService.snapshot()
@@ -289,6 +318,81 @@ class MainActivity : ComponentActivity() {
         discoverable = enabled
         prefs().edit().putBoolean("discoverable_default", enabled).apply()
         if (enabled) startDiscovery() else stopDiscovery()
+    }
+
+    private fun hasBluetoothPermissions(): Boolean {
+        return if (Build.VERSION.SDK_INT >= 31) {
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+
+    private fun enableBluetoothListener(enabled: Boolean) {
+        btDiscoverable = enabled
+        prefs().edit().putBoolean("bt_discoverable", enabled).apply()
+        if (!enabled) {
+            btServer?.close()
+            btServer = null
+            btStatusText = null
+            return
+        }
+        if (!hasBluetoothPermissions()) {
+            if (Build.VERSION.SDK_INT >= 31) {
+                btPermLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                        Manifest.permission.BLUETOOTH_SCAN,
+                        Manifest.permission.BLUETOOTH_ADVERTISE
+                    )
+                )
+            }
+            return
+        }
+        startBluetoothServer()
+    }
+
+    private fun startBluetoothServer() {
+        if (btServer != null) return
+        btServer = BluetoothServer(
+            object : BluetoothServer.Events {
+                override fun offerBluetooth(hostName: String, code: String, fingerprint: String) {
+                    runOnUiThread {
+                        rememberOffer = true
+                        pendingOffer = OfferState(hostName, code, fingerprint, isBluetooth = true)
+                    }
+                }
+
+                override fun connectBluetooth(
+                    transport: online.shardul.surroundlink.transport.BluetoothAudioTransport,
+                    hostName: String,
+                    fingerprint: String,
+                    opMode: String
+                ) {
+                    runOnUiThread {
+                        pendingOffer = null
+                        ensureNotificationPermission()
+                        SpeakerService.pendingBluetoothTransport = transport
+                        val i = Intent(this@MainActivity, SpeakerService::class.java).apply {
+                            putExtra("name", hostName)
+                            putExtra("trust", fingerprint)
+                            putExtra("remember", rememberOffer)
+                            putExtra("bluetooth", true)
+                            putExtra("op_mode", opMode)
+                        }
+                        startForegroundService(i)
+                    }
+                }
+
+                override fun status(msg: String) {
+                    runOnUiThread {
+                        btStatusText = msg
+                    }
+                }
+            },
+            deviceName,
+            Nearby.TrustCheck { fp -> TrustedComputers.isAutoApprove(this@MainActivity, fp) }
+        )
     }
 
     private fun ensureNotificationPermission() {
@@ -382,6 +486,8 @@ class MainActivity : ComponentActivity() {
         SpeakerService.listener = null
         nearby?.close()
         nearby = null
+        btServer?.close()
+        btServer = null
         if (!SpeakerService.active) {
             releasePrivateNetwork()
         }
@@ -418,11 +524,11 @@ class MainActivity : ComponentActivity() {
                 remember = rememberOffer,
                 onRememberChange = { rememberOffer = it },
                 onApprove = {
-                    nearby?.approve()
+                    if (offer.isBluetooth) btServer?.approve() else nearby?.approve()
                     pendingOffer = null
                 },
                 onReject = {
-                    nearby?.reject()
+                    if (offer.isBluetooth) btServer?.reject() else nearby?.reject()
                     pendingOffer = null
                 }
             )
@@ -672,6 +778,35 @@ class MainActivity : ComponentActivity() {
                     Switch(
                         checked = discoverable,
                         onCheckedChange = { setDiscoverableEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = BgMain,
+                            checkedTrackColor = Accent,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = BgSecondary
+                        )
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgElevated)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bluetooth mode", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            btStatusText ?: "Direct RFCOMM link without Wi-Fi/hotspot",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = btDiscoverable,
+                        onCheckedChange = { enableBluetoothListener(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = BgMain,
                             checkedTrackColor = Accent,
@@ -954,14 +1089,33 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Stream quality", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(snapshot.stabilityLabel, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(snapshot.operatingModeLabel, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${snapshot.transportLabel} · ${snapshot.backendLabel}",
+                color = TextSecondary,
+                fontSize = 11.5.sp
+            )
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MetricCell("Rate", if (snapshot.sampleRate > 0) "${snapshot.sampleRate / 1000} kHz" else "—")
+                MetricCell("Est. Rear", if (snapshot.estTotalRearMs > 0) "${snapshot.estTotalRearMs.roundToInt()} ms" else "—")
                 MetricCell("Buffer", "${snapshot.bufferOccupancyMs}/${snapshot.targetBufferMs} ms")
-                MetricCell("Jitter", "${snapshot.jitterMs} ms")
+                MetricCell("HW Lat", "${snapshot.hardwareLatencyMs.roundToInt()} ms")
                 MetricCell("Underruns", "${snapshot.underruns}")
+            }
+            if (snapshot.controlledFront) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = String.format(
+                        Locale.ROOT,
+                        "Controlled sync active · Front HW %.0f ms + Comp delay %.0f ms",
+                        snapshot.frontHwLatencyMs,
+                        snapshot.frontDelayMs
+                    ),
+                    color = AccentActive,
+                    fontSize = 12.sp
+                )
             }
         }
 
@@ -1120,6 +1274,7 @@ class MainActivity : ComponentActivity() {
                         deviceName = v.take(60)
                         prefs().edit().putString("device_name", deviceName).apply()
                         nearby?.setDeviceName(deviceName)
+                        btServer?.setDeviceName(deviceName)
                     },
                     singleLine = true,
                     colors = fieldColors(),
@@ -1155,6 +1310,86 @@ class MainActivity : ComponentActivity() {
                         applyKeepScreenFlag()
                     }
                 )
+                HorizontalDivider(color = BorderColor, modifier = Modifier.padding(vertical = 10.dp))
+                SettingToggleRow(
+                    title = "Prefer phone loudspeaker",
+                    subtitle = "Bypass connected Bluetooth headsets so this phone acts as rear speaker",
+                    checked = preferBuiltinSpeaker,
+                    onCheckedChange = { checked ->
+                        preferBuiltinSpeaker = checked
+                        prefs().edit().putBoolean("prefer_builtin_speaker", checked).apply()
+                        SpeakerService.updatePreferSpeaker(checked)
+                    }
+                )
+            }
+
+            SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
+                Text("Real-time operating mode", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Configures actual transport negotiation, frame duration, and low-latency buffer targets.",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OperatingMode.values().forEach { mode ->
+                    val selected = operatingMode == mode
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) BgElevated else Color.Transparent)
+                            .border(1.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(10.dp))
+                            .clickable {
+                                operatingMode = mode
+                                prefs().edit().putString("operating_mode", mode.id).apply()
+                                SpeakerService.updateOperatingMode(mode)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(mode.label, color = if (selected) Accent else TextPrimary, fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                            Text(mode.description, color = TextSecondary, fontSize = 11.5.sp)
+                        }
+                        Text(if (selected) "Active" else "${mode.initialBufferMs} ms", color = if (selected) Accent else TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+
+            SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
+                Text("Android audio engine", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Select native Oboe/AAudio callback rendering or low-latency/compatibility AudioTrack.",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Receiver.EnginePreference.values().forEach { ep ->
+                    val selected = enginePref == ep
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) BgElevated else Color.Transparent)
+                            .border(1.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(10.dp))
+                            .clickable {
+                                enginePref = ep
+                                prefs().edit().putString("engine_pref", ep.id).apply()
+                                SpeakerService.updateEnginePreference(ep)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(ep.label, color = if (selected) Accent else TextPrimary, fontSize = 13.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                        Text(if (selected) "Selected" else "", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
             }
 
             SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
@@ -1243,10 +1478,22 @@ class MainActivity : ComponentActivity() {
             SectionSurface(modifier = Modifier.padding(bottom = 14.dp)) {
                 Text("Diagnostics", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("State: ${snapshot.phase} · Stability: ${snapshot.stabilityLabel}", color = TextSecondary, fontSize = 12.5.sp)
-                Text("Transport: TLS 1.2+ / TCP SL01 · AudioTrack buffer: ${snapshot.audioTrackBufferMs} ms", color = TextSecondary, fontSize = 12.5.sp)
+                Text("State: ${snapshot.phase} · Mode: ${snapshot.operatingModeLabel}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Transport: ${snapshot.transportLabel}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Backend: ${snapshot.backendLabel}", color = TextSecondary, fontSize = 12.5.sp)
+                Text(
+                    String.format(
+                        Locale.ROOT,
+                        "Hardware latency: %.1f ms · Est. total rear: %.1f ms",
+                        snapshot.hardwareLatencyMs,
+                        snapshot.estTotalRearMs
+                    ),
+                    color = TextSecondary,
+                    fontSize = 12.5.sp
+                )
                 Text("Ring buffer: ${snapshot.bufferOccupancyMs}/${snapshot.targetBufferMs} ms · Overflows: ${snapshot.overflows}", color = TextSecondary, fontSize = 12.5.sp)
-                Text("Frames: ${snapshot.frames} · Concealed: ${snapshot.concealedFrames} · Underruns: ${snapshot.underruns} (${String.format(Locale.ROOT, "%.1f", snapshot.underrunsPerMin)}/min)", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Frames: ${snapshot.frames} · Loss: ${snapshot.packetLoss} · OOO: ${snapshot.outOfOrder} · Late: ${snapshot.lateDrops}", color = TextSecondary, fontSize = 12.5.sp)
+                Text("Concealed: ${snapshot.concealedFrames} · Underruns: ${snapshot.underruns} (${String.format(Locale.ROOT, "%.1f", snapshot.underrunsPerMin)}/min)", color = TextSecondary, fontSize = 12.5.sp)
                 Text(
                     "Delay req/eff: ${snapshot.requestedDelayMs}/${snapshot.effectiveDelayMs} ms · Drift: ${snapshot.driftPpm} ppm (${String.format(Locale.ROOT, "%.4f", snapshot.playbackRate)}x)",
                     color = TextSecondary,
@@ -1263,7 +1510,7 @@ class MainActivity : ComponentActivity() {
                 Text("About SurroundLink by STC", color = TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Version 0.2.1 · Local-first proprietary cross-device audio.\nTLS 1.2+ pinned session · RSA-2048 identity · No cloud relay or accounts.\n© 2026 STC — Shardul Technologies Corporation.",
+                    "Version 0.3.0 · Real-time cross-device surround audio.\nOboe/AAudio · Encrypted UDP AES-GCM · Opus · Bluetooth RFCOMM.\nTLS 1.2+ pinned session · RSA-2048 identity · No cloud relay.\n© 2026 STC — Shardul Technologies Corporation.",
                     color = TextSecondary,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp

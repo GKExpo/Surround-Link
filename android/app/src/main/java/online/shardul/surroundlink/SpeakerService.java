@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import online.shardul.surroundlink.transport.BluetoothAudioTransport;
 
 public class SpeakerService extends Service {
     static final String END = "online.shardul.surroundlink.STOP";
@@ -52,6 +53,16 @@ public class SpeakerService extends Service {
         final float gain;
         final boolean muted;
         final int trimMs;
+        final String transportLabel;
+        final String backendLabel;
+        final String operatingModeLabel;
+        final double hardwareLatencyMs;
+        final double estTotalRearMs;
+        final boolean controlledFront;
+        final double frontHwLatencyMs;
+        final double frontDelayMs;
+        final long packetLoss;
+        final long outOfOrder;
 
         Snapshot(boolean active, String host, String hostFingerprint, String hostIp, String phase,
                  String statusText, int sampleRate, double rttMs, long clockOffsetUs, int jitterMs,
@@ -59,7 +70,10 @@ public class SpeakerService extends Service {
                  long concealedFrames, int bufferOccupancyMs, int targetBufferMs, int audioTrackBufferMs,
                  int driftPpm, double playbackRate, int requestedDelayMs, int effectiveDelayMs,
                  boolean adjusting, boolean clamped, String stabilityLabel,
-                 float peak, float gain, boolean muted, int trimMs) {
+                 float peak, float gain, boolean muted, int trimMs,
+                 String transportLabel, String backendLabel, String operatingModeLabel,
+                 double hardwareLatencyMs, double estTotalRearMs, boolean controlledFront,
+                 double frontHwLatencyMs, double frontDelayMs, long packetLoss, long outOfOrder) {
             this.active = active;
             this.host = host;
             this.hostFingerprint = hostFingerprint;
@@ -90,6 +104,16 @@ public class SpeakerService extends Service {
             this.gain = gain;
             this.muted = muted;
             this.trimMs = trimMs;
+            this.transportLabel = transportLabel;
+            this.backendLabel = backendLabel;
+            this.operatingModeLabel = operatingModeLabel;
+            this.hardwareLatencyMs = hardwareLatencyMs;
+            this.estTotalRearMs = estTotalRearMs;
+            this.controlledFront = controlledFront;
+            this.frontHwLatencyMs = frontHwLatencyMs;
+            this.frontDelayMs = frontDelayMs;
+            this.packetLoss = packetLoss;
+            this.outOfOrder = outOfOrder;
         }
     }
 
@@ -98,16 +122,22 @@ public class SpeakerService extends Service {
     }
 
     static volatile Network pendingNetwork;
+    static volatile BluetoothAudioTransport pendingBluetoothTransport;
     static volatile Listener listener;
     static volatile StabilityProfile stabilityProfile = StabilityProfile.AUTOMATIC;
+    static volatile OperatingMode operatingMode = OperatingMode.SYNCHRONIZED_CINEMA;
+    static volatile Receiver.EnginePreference enginePreference = Receiver.EnginePreference.AUTO;
+    static volatile boolean preferBuiltinSpeaker = true;
+
     static volatile String state = "Ready", host = "", hostFingerprint = "", hostIp = "", phase = "Idle";
-    static volatile boolean active, muted, adjusting, clamped;
+    static volatile String transportLabel = "Idle", backendLabel = "Idle", operatingModeLabel = OperatingMode.SYNCHRONIZED_CINEMA.label;
+    static volatile boolean active, muted, adjusting, clamped, controlledFront;
     static volatile float gain = 0.75f, peak;
     static volatile int trim, sampleRate, jitterMs, lateDrops, underruns;
-    static volatile int bufferOccupancyMs, targetBufferMs = 80, audioTrackBufferMs, driftPpm;
+    static volatile int bufferOccupancyMs, targetBufferMs = 28, audioTrackBufferMs, driftPpm;
     static volatile int requestedDelayMs, effectiveDelayMs;
-    static volatile double rttMs, underrunsPerMin, playbackRate = 1.0;
-    static volatile long clockOffsetUs, frames, overflows, concealedFrames;
+    static volatile double rttMs, underrunsPerMin, playbackRate = 1.0, hardwareLatencyMs, estTotalRearMs, frontHwLatencyMs, frontDelayMs;
+    static volatile long clockOffsetUs, frames, overflows, concealedFrames, packetLoss, outOfOrder;
 
     private static volatile SpeakerService instance;
 
@@ -125,15 +155,14 @@ public class SpeakerService extends Service {
                 sampleRate, rttMs, clockOffsetUs, jitterMs, frames, lateDrops, underruns,
                 underrunsPerMin, overflows, concealedFrames, bufferOccupancyMs, targetBufferMs,
                 audioTrackBufferMs, driftPpm, playbackRate, requestedDelayMs, effectiveDelayMs,
-                adjusting, clamped, stabilityProfile.label,
-                peak, gain, muted, trim);
+                adjusting, clamped, stabilityProfile.label, peak, gain, muted, trim,
+                transportLabel, backendLabel, operatingMode.label, hardwareLatencyMs,
+                estTotalRearMs, controlledFront, frontHwLatencyMs, frontDelayMs, packetLoss, outOfOrder);
     }
 
     static void notifyListener() {
         Listener l = listener;
-        if (l != null) {
-            l.onSnapshot(snapshot());
-        }
+        if (l != null) l.onSnapshot(snapshot());
     }
 
     static void updateVolume(float newGain, boolean newMuted) {
@@ -151,18 +180,32 @@ public class SpeakerService extends Service {
         trim = Math.max(-500, Math.min(500, newTrimMs));
         requestedDelayMs = trim;
         SpeakerService svc = instance;
-        if (svc != null && svc.receiver != null) {
-            svc.receiver.setTrimMs(trim);
-        }
+        if (svc != null && svc.receiver != null) svc.receiver.setTrimMs(trim);
         notifyListener();
     }
 
     static void updateStabilityProfile(StabilityProfile profile) {
         stabilityProfile = profile == null ? StabilityProfile.AUTOMATIC : profile;
         SpeakerService svc = instance;
-        if (svc != null && svc.receiver != null) {
-            svc.receiver.setStabilityProfile(stabilityProfile);
-        }
+        if (svc != null && svc.receiver != null) svc.receiver.setStabilityProfile(stabilityProfile);
+        notifyListener();
+    }
+
+    static void updateOperatingMode(OperatingMode mode) {
+        operatingMode = mode == null ? OperatingMode.SYNCHRONIZED_CINEMA : mode;
+        operatingModeLabel = operatingMode.label;
+        SpeakerService svc = instance;
+        if (svc != null && svc.receiver != null) svc.receiver.setOperatingMode(operatingMode);
+        notifyListener();
+    }
+
+    static void updateEnginePreference(Receiver.EnginePreference pref) {
+        enginePreference = pref == null ? Receiver.EnginePreference.AUTO : pref;
+        notifyListener();
+    }
+
+    static void updatePreferSpeaker(boolean prefer) {
+        preferBuiltinSpeaker = prefer;
         notifyListener();
     }
 
@@ -201,7 +244,7 @@ public class SpeakerService extends Service {
 
     private void updateNotification() {
         if (!active) return;
-        String desc = muted ? "Muted · " + phase : phase + (sampleRate > 0 ? " · " + sampleRate + " Hz" : "");
+        String desc = muted ? "Muted · " + phase : phase + (sampleRate > 0 ? " · " + sampleRate + " Hz · " + transportLabel : "");
         getSystemService(NotificationManager.class).notify(24, notification(desc));
     }
 
@@ -215,7 +258,7 @@ public class SpeakerService extends Service {
         audioManager = getSystemService(AudioManager.class);
     }
 
-    private void acquireLocks() {
+    private void acquireLocks(boolean needWifi) {
         try {
             PowerManager pm = getSystemService(PowerManager.class);
             if (pm != null && wakeLock == null) {
@@ -224,13 +267,15 @@ public class SpeakerService extends Service {
             }
         } catch (Exception ignored) {
         }
-        try {
-            WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
-            if (wm != null && wifiLock == null) {
-                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "SurroundLink:Wifi");
-                wifiLock.acquire();
+        if (needWifi) {
+            try {
+                WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+                if (wm != null && wifiLock == null) {
+                    wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "SurroundLink:Wifi");
+                    wifiLock.acquire();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
         try {
             if (audioManager != null) {
@@ -264,9 +309,7 @@ public class SpeakerService extends Service {
 
     private void releaseLocks() {
         try {
-            if (audioManager != null && focusRequest != null) {
-                audioManager.abandonAudioFocusRequest(focusRequest);
-            }
+            if (audioManager != null && focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
         } catch (Exception ignored) {
         }
         focusRequest = null;
@@ -300,12 +343,20 @@ public class SpeakerService extends Service {
         String ticket = intent.getStringExtra("ticket");
         String trust = intent.getStringExtra("trust");
         boolean saveTrust = intent.getBooleanExtra("remember", true);
+        boolean isBt = intent.getBooleanExtra("bluetooth", false);
+        String opModeId = intent.getStringExtra("op_mode");
+        if (opModeId != null && !opModeId.isEmpty()) {
+            operatingMode = OperatingMode.fromId(opModeId);
+            operatingModeLabel = operatingMode.label;
+        }
 
         host = (nameExtra == null || nameExtra.isEmpty()) ? (address != null ? address : "Windows Host") : nameExtra;
         hostFingerprint = trust == null ? "" : trust;
-        hostIp = address == null ? "" : address;
+        hostIp = isBt ? "Bluetooth RFCOMM" : (address == null ? "" : address);
         phase = "Connecting";
         state = "Connecting to " + host;
+        transportLabel = isBt ? "Bluetooth RFCOMM" : "Connecting…";
+        backendLabel = enginePreference.label;
         sampleRate = 0;
         rttMs = 0;
         clockOffsetUs = 0;
@@ -317,12 +368,19 @@ public class SpeakerService extends Service {
         overflows = 0;
         concealedFrames = 0;
         bufferOccupancyMs = 0;
-        targetBufferMs = stabilityProfile.initialTargetMs;
+        targetBufferMs = operatingMode.initialBufferMs;
         audioTrackBufferMs = 0;
         driftPpm = 0;
         playbackRate = 1.0;
         requestedDelayMs = trim;
         effectiveDelayMs = trim;
+        hardwareLatencyMs = 0;
+        estTotalRearMs = 0;
+        controlledFront = false;
+        frontHwLatencyMs = 0;
+        frontDelayMs = 0;
+        packetLoss = 0;
+        outOfOrder = 0;
         adjusting = false;
         clamped = false;
         peak = 0f;
@@ -330,15 +388,18 @@ public class SpeakerService extends Service {
 
         Network net = pendingNetwork;
         pendingNetwork = null;
+        BluetoothAudioTransport btTransport = isBt ? pendingBluetoothTransport : null;
+        pendingBluetoothTransport = null;
 
         startForeground(24, notification("Connecting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        acquireLocks();
+        acquireLocks(!isBt);
         notifyListener();
 
         new Thread(() -> {
             try {
                 Receiver r = new Receiver(
                         net,
+                        audioManager,
                         msg -> {
                             if (session == generation) {
                                 state = msg;
@@ -375,23 +436,36 @@ public class SpeakerService extends Service {
                                 adjusting = s.adjusting;
                                 clamped = s.clamped;
                                 peak = s.rmsLevel;
+                                transportLabel = s.transportLabel;
+                                backendLabel = s.backendLabel;
+                                operatingModeLabel = s.operatingModeLabel;
+                                hardwareLatencyMs = s.hardwareLatencyMs;
+                                estTotalRearMs = s.estTotalRearMs;
+                                controlledFront = s.controlledFront;
+                                frontHwLatencyMs = s.frontHwLatencyMs;
+                                frontDelayMs = s.frontDelayMs;
+                                packetLoss = s.packetLoss;
+                                outOfOrder = s.outOfOrder;
                                 if (phaseChanged) updateNotification();
                                 notifyListener();
                             }
                         },
-                        trim,
-                        gain,
-                        muted,
-                        stabilityProfile
+                        trim, gain, muted, stabilityProfile,
+                        operatingMode, enginePreference, preferBuiltinSpeaker
                 );
                 synchronized (this) {
                     if (session != generation) {
                         r.close();
+                        if (btTransport != null) btTransport.close();
                         return;
                     }
                     receiver = r;
                 }
-                r.run(address, ticket, trim);
+                if (btTransport != null) {
+                    r.streamTransport(btTransport, trim);
+                } else {
+                    r.run(address, ticket, trim);
+                }
                 if (session == generation) {
                     phase = "Ended";
                     state = "Stream finished";
@@ -405,7 +479,10 @@ public class SpeakerService extends Service {
                 }
             } finally {
                 main.post(() -> {
-                    if (session == generation) stopSelf(id);
+                    if (session == generation) {
+                        active = false;
+                        stopSelf();
+                    }
                 });
             }
         }, "surround-speaker").start();

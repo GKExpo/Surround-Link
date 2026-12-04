@@ -1,5 +1,14 @@
 param([string]$Sdk=$env:ANDROID_HOME, [string]$Gradle)
 $ErrorActionPreference='Stop'
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$opusDir = Join-Path $repoRoot 'third_party\opus'
+if (!(Test-Path (Join-Path $opusDir 'CMakeLists.txt'))) {
+    $tgz = Join-Path $PSScriptRoot 'build\opus-1.5.2.tar.gz'
+    New-Item -ItemType Directory -Force (Split-Path $tgz), $opusDir | Out-Null
+    Invoke-WebRequest -Uri 'https://github.com/xiph/opus/releases/download/v1.5.2/opus-1.5.2.tar.gz' -OutFile $tgz
+    & python -c "import tarfile; tf=tarfile.open(r'$tgz','r:gz'); [setattr(m,'name',m.name.split('/',1)[1]) or tf.extract(m, r'$opusDir') for m in tf.getmembers() if '/' in m.name and m.name.split('/',1)[1]]"
+    Remove-Item $tgz -ErrorAction SilentlyContinue
+}
 if (!$Sdk) { $Sdk=Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk' }
 $env:ANDROID_HOME=$Sdk
 if (!$Gradle) { $Gradle=(Get-Command gradle -ErrorAction SilentlyContinue).Source }

@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,7 +21,7 @@ using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("SurroundLink by STC")]
 [assembly: AssemblyCompany("Shardul Technologies Corporation")]
-[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 namespace SurroundLink {
  class Adapter {
@@ -33,13 +34,52 @@ namespace SurroundLink {
     }
  }
 
+ sealed class AudioDeviceItem {
+    public string Flow;
+    public string Id;
+    public string Name;
+    public bool IsDefault;
+    public int Rate;
+    public double MinPeriodMs;
+    public bool VirtualCandidate;
+    public override string ToString() {
+        var tag = VirtualCandidate ? "Virtual · " : (IsDefault ? "Default · " : "");
+        return tag + Name + " (" + Rate + " Hz)";
+    }
+ }
+
+ sealed class BtDeviceItem {
+    public string Address;
+    public string Name;
+    public bool Connected;
+    public bool Authenticated;
+    public override string ToString() {
+        return Name + " · " + Address + (Connected ? " (Connected)" : "");
+    }
+ }
+
+ sealed class ChoiceItem {
+    public string Id;
+    public string Label;
+    public ChoiceItem(string id, string label) { Id = id; Label = label; }
+    public override string ToString() { return Label; }
+ }
+
  class Desktop {
     static readonly Dictionary<string, string> ModeDescriptions = new Dictionary<string, string> {
         { "Cinema", "Cinema: warm stereo ambience extraction (120 Hz–7 kHz) for movies and TV." },
         { "Anime", "Anime: crisp dialogue-safe side presence (90 Hz–10 kHz) for animation." },
         { "Music", "Music: gentle warm rear ambience (5 kHz low-pass) preserving front stereo stage." },
         { "Gaming", "Gaming: raw zero-filter (L - R)/2 side extraction for minimal processing delay." },
-        { "Mirror", "Mirror: mono (L + R)/2 test feed (not surround) for verifying path and sync." }
+        { "Mirror", "Mirror: mono (L + R)/2 test feed (not surround) for verifying path and acoustic calibration." }
+    };
+
+    static readonly Dictionary<string, string> OpModeDescriptions = new Dictionary<string, string> {
+        { "realtime", "Real-Time: Oboe/AAudio + encrypted UDP 5 ms (~18 ms target ring) for lowest latency." },
+        { "cinema", "Synchronized Cinema: Oboe/AAudio + bidirectional front/rear sync alignment (~28 ms target ring)." },
+        { "gaming", "Gaming: Minimal 14 ms target ring with Oboe/AAudio + UDP 5 ms." },
+        { "max_stability", "Maximum Stability: Wider 110–240 ms adaptive buffer for congested Wi-Fi." },
+        { "compat", "Compatibility: v0.2.1 TLS TCP + standard AudioTrack buffering." }
     };
 
     readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -54,15 +94,33 @@ namespace SurroundLink {
     Process host, hotspot;
     Pairing pair;
     Phone pendingPhone;
-    string ticket, code;
+    string ticket, code, activeTransportMode = "wifi", activeDeviceFp = "";
     int attempts;
-    bool exiting, muted, syncingSliders, connectedStream, shownTrayHint;
+    double currentCalOffsetMs;
+    bool exiting, muted, syncingSliders, connectedStream, shownTrayHint, calibrating;
     string currentMode = "Cinema";
+    string currentOpMode = "cinema";
 
     T Get<T>(string name) where T : class { return (T)window.FindName(name); }
     void Later(Action a) { if (!exiting) window.Dispatcher.BeginInvoke(a); }
     void Click(string name, Action a) {
         Get<Button>(name).Click += (s, e) => { try { a(); } catch (Exception ex) { SetState(ex.Message, "Error", "#E06C75"); } };
+    }
+
+    static string JsonStr(string line, string key) {
+        var m = Regex.Match(line, "\"" + Regex.Escape(key) + "\":\"([^\"]*)\"");
+        return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\").Replace("\\\"", "\"") : "";
+    }
+
+    static bool JsonBool(string line, string key) {
+        var m = Regex.Match(line, "\"" + Regex.Escape(key) + "\":(true|false)");
+        return m.Success && m.Groups[1].Value == "true";
+    }
+
+    static double JsonNum(string line, string key, double defVal) {
+        var m = Regex.Match(line, "\"" + Regex.Escape(key) + "\":([0-9]+(?:\\.[0-9]+)?)");
+        double v;
+        return (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) ? v : defVal;
     }
 
     void Log(string message) {
@@ -94,6 +152,9 @@ namespace SurroundLink {
         var dot = Get<Ellipse>("RoomPhoneDot");
         var lbl = Get<TextBlock>("RoomPhoneLabel");
         var sub = Get<TextBlock>("RoomPhoneSub");
+        var fsub = Get<TextBlock>("RoomFrontSub");
+        bool controlled = Get<CheckBox>("ControlledRoutingBox").IsChecked == true;
+        fsub.Text = controlled ? "Controlled FrontRenderer" : "Local speakers (loopback)";
         var stroke = (Brush)new BrushConverter().ConvertFromString(active ? "#7BD8BF" : "#4A5560");
         var fill = (Brush)new BrushConverter().ConvertFromString(active ? "#192C29" : "#171A20");
         var textBrush = (Brush)new BrushConverter().ConvertFromString(active ? "#F2F5F7" : "#9DA8B3");
@@ -170,6 +231,11 @@ namespace SurroundLink {
         Click("NavInfo", () => Page("Info", "Settings & About", "NavInfo"));
 
         Click("Refresh", Adapters);
+        Click("RefreshAudioDevBtn", RefreshAudioDevices);
+        Click("SoundSettingsBtn", () => Process.Start("ms-settings:sound"));
+        Click("BtRefreshBtn", RefreshBluetoothDevices);
+        Click("BtConnectBtn", StartBluetooth);
+        Click("BtSettingsBtn", () => Process.Start("ms-settings:bluetooth"));
         Click("Search", Start);
         Click("DevScanBtn", Start);
         Click("Stop", End);
@@ -183,7 +249,9 @@ namespace SurroundLink {
         Click("TestChimeBtn", SendTestChime);
         Click("CalibrationTestBtn", SendTestChime);
         Click("DevTestBtn", SendTestChime);
-        Click("DelayResetBtn", () => { Get<Slider>("DelaySlider").Value = 100; });
+        Click("DelayResetBtn", () => { Get<Slider>("DelaySlider").Value = 0; });
+        Click("AutoCalBtn", RunAutoCalibration);
+        Click("ClearCalBtn", ClearSavedCalibration);
         Click("DevRenameBtn", RenameTrusted);
         Click("DevAutoBtn", ToggleTrustedAuto);
         Click("DevForgetBtn", ForgetTrusted);
@@ -200,11 +268,51 @@ namespace SurroundLink {
             SendHost("MODE " + m);
         };
 
+        var opBox = Get<ComboBox>("OpModeSelect");
+        opBox.Items.Add(new ChoiceItem("cinema", "Synchronized Cinema (Recommended)"));
+        opBox.Items.Add(new ChoiceItem("realtime", "Real-Time (Lowest Latency)"));
+        opBox.Items.Add(new ChoiceItem("gaming", "Gaming (Ultra-Low Buffer)"));
+        opBox.Items.Add(new ChoiceItem("max_stability", "Maximum Stability (Wide Buffer)"));
+        opBox.Items.Add(new ChoiceItem("compat", "Compatibility (v0.2.1 TCP + AudioTrack)"));
+        opBox.SelectedIndex = 0;
+        opBox.SelectionChanged += (s, e) => {
+            var item = opBox.SelectedItem as ChoiceItem;
+            if (item == null) return;
+            currentOpMode = item.Id;
+            string desc;
+            if (OpModeDescriptions.TryGetValue(item.Id, out desc)) Get<TextBlock>("OpModeDesc").Text = desc;
+            SendHost("OPMODE " + item.Id);
+            UpdateSyncSummaryBanner();
+        };
+
+        var tpBox = Get<ComboBox>("TransportSelect");
+        tpBox.Items.Add(new ChoiceItem("auto", "Automatic (Wi-Fi UDP AES-GCM)"));
+        tpBox.Items.Add(new ChoiceItem("udp", "Wi-Fi UDP (Low Latency)"));
+        tpBox.Items.Add(new ChoiceItem("tcp", "Wi-Fi TCP (TLS Compatibility)"));
+        tpBox.SelectedIndex = 0;
+        tpBox.SelectionChanged += (s, e) => UpdateSyncSummaryBanner();
+
+        var codecBox = Get<ComboBox>("CodecSelect");
+        codecBox.Items.Add(new ChoiceItem("auto", "Automatic (PCM16 LAN)"));
+        codecBox.Items.Add(new ChoiceItem("pcm", "PCM16 (Zero Codec Latency)"));
+        codecBox.Items.Add(new ChoiceItem("opus", "Opus (5 ms 96 kbps Compressed)"));
+        codecBox.SelectedIndex = 0;
+
+        Get<CheckBox>("AutoSyncBox").Checked += (s, e) => SendHost("AUTOSYNC 1");
+        Get<CheckBox>("AutoSyncBox").Unchecked += (s, e) => SendHost("AUTOSYNC 0");
+        Get<CheckBox>("ControlledRoutingBox").Checked += (s, e) => ValidateRoutingSelection();
+        Get<CheckBox>("ControlledRoutingBox").Unchecked += (s, e) => ValidateRoutingSelection();
+        Get<ComboBox>("CaptureDeviceSelect").SelectionChanged += (s, e) => ValidateRoutingSelection();
+        Get<ComboBox>("FrontDeviceSelect").SelectionChanged += (s, e) => ValidateRoutingSelection();
+
         HookSliders();
         RefreshTrustedList();
         Adapters();
+        RefreshAudioDevices();
+        RefreshBluetoothDevices();
         Page("Overview", "Listening room", "NavOverview");
         UpdateRoomDiagram(false, "");
+        UpdateSyncSummaryBanner();
 
         timer.Tick += (s, e) => {
             if (pair != null) {
@@ -239,6 +347,109 @@ namespace SurroundLink {
         }
 
         new Application().Run(window);
+    }
+
+    string SelectedId(string comboName, string fallback) {
+        var c = Get<ComboBox>(comboName).SelectedItem as ChoiceItem;
+        return c != null ? c.Id : fallback;
+    }
+
+    void UpdateSyncSummaryBanner() {
+        bool ctrl = Get<CheckBox>("ControlledRoutingBox").IsChecked == true;
+        string tp = SelectedId("TransportSelect", "auto");
+        string tpLbl = activeTransportMode == "bluetooth" ? "BT RFCOMM" : (tp == "tcp" ? "Wi-Fi TCP" : "Wi-Fi UDP");
+        Get<TextBlock>("SyncSummaryText").Text =
+            "Routing: " + (ctrl ? "Controlled Front" : "WASAPI Loopback") + " · " + tpLbl + " · " + currentOpMode;
+        UpdateRoomDiagram(connectedStream, pendingPhone != null ? pendingPhone.Name : "Galaxy / Android");
+    }
+
+    void ValidateRoutingSelection() {
+        bool ctrl = Get<CheckBox>("ControlledRoutingBox").IsChecked == true;
+        var cap = Get<ComboBox>("CaptureDeviceSelect").SelectedItem as AudioDeviceItem;
+        var front = Get<ComboBox>("FrontDeviceSelect").SelectedItem as AudioDeviceItem;
+        var status = Get<TextBlock>("RoutingStatusText");
+        if (!ctrl) {
+            status.Foreground = (Brush)new BrushConverter().ConvertFromString("#9DA8B3");
+            status.Text = "WASAPI Loopback mode active. Select Controlled Routing above with a virtual capture endpoint and separate physical front speakers to enable automatic front/rear time alignment.";
+        } else if (cap == null || front == null) {
+            status.Foreground = (Brush)new BrushConverter().ConvertFromString("#E5A94C");
+            status.Text = "Select both a virtual capture endpoint and physical front speakers.";
+        } else if (string.Equals(cap.Id, front.Id, StringComparison.OrdinalIgnoreCase)) {
+            status.Foreground = (Brush)new BrushConverter().ConvertFromString("#E06C75");
+            status.Text = "Feedback-loop guard: Capture endpoint and Physical front speaker CANNOT be the same device.";
+        } else {
+            status.Foreground = (Brush)new BrushConverter().ConvertFromString("#7BD8BF");
+            status.Text = "Ready: " + cap.Name + " -> FrontRenderer (" + front.Name + ") + synchronized rear stream.";
+        }
+        UpdateSyncSummaryBanner();
+    }
+
+    void RefreshAudioDevices() {
+        var capBox = Get<ComboBox>("CaptureDeviceSelect");
+        var frontBox = Get<ComboBox>("FrontDeviceSelect");
+        capBox.Items.Clear();
+        frontBox.Items.Clear();
+        string exe = System.IO.Path.Combine(root, "engine/build/Capture.exe");
+        if (!File.Exists(exe)) return;
+        try {
+            var p = Process.Start(new ProcessStartInfo(exe, "--list-devices") {
+                UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+            });
+            string output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(4000);
+            foreach (var raw in output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)) {
+                if (JsonStr(raw, "flow") != "render") continue;
+                var dev = new AudioDeviceItem {
+                    Flow = "render",
+                    Id = JsonStr(raw, "id"),
+                    Name = JsonStr(raw, "name"),
+                    IsDefault = JsonBool(raw, "default"),
+                    Rate = (int)JsonNum(raw, "rate", 48000),
+                    MinPeriodMs = JsonNum(raw, "minPeriodMs", 10.0),
+                    VirtualCandidate = JsonBool(raw, "virtualCandidate")
+                };
+                if (string.IsNullOrEmpty(dev.Id)) continue;
+                capBox.Items.Add(dev);
+                frontBox.Items.Add(dev);
+            }
+        } catch { }
+        int virtIdx = -1, physIdx = -1;
+        for (int i = 0; i < capBox.Items.Count; i++) {
+            var d = (AudioDeviceItem)capBox.Items[i];
+            if (d.VirtualCandidate && virtIdx < 0) virtIdx = i;
+            if (!d.VirtualCandidate && (d.IsDefault || physIdx < 0)) physIdx = i;
+        }
+        if (capBox.Items.Count > 0) capBox.SelectedIndex = virtIdx >= 0 ? virtIdx : 0;
+        if (frontBox.Items.Count > 0) {
+            if (physIdx >= 0 && physIdx != capBox.SelectedIndex) frontBox.SelectedIndex = physIdx;
+            else if (frontBox.Items.Count > 1) frontBox.SelectedIndex = capBox.SelectedIndex == 0 ? 1 : 0;
+            else frontBox.SelectedIndex = 0;
+        }
+        ValidateRoutingSelection();
+    }
+
+    void RefreshBluetoothDevices() {
+        var box = Get<ComboBox>("BtDeviceSelect");
+        box.Items.Clear();
+        string exe = System.IO.Path.Combine(root, "engine/build/BluetoothHelper.exe");
+        if (!File.Exists(exe)) return;
+        try {
+            var p = Process.Start(new ProcessStartInfo(exe, "--list") {
+                UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+            });
+            string output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(4000);
+            foreach (var raw in output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)) {
+                var item = new BtDeviceItem {
+                    Address = JsonStr(raw, "address"),
+                    Name = JsonStr(raw, "name"),
+                    Connected = JsonBool(raw, "connected"),
+                    Authenticated = JsonBool(raw, "authenticated")
+                };
+                if (!string.IsNullOrEmpty(item.Address)) box.Items.Add(item);
+            }
+        } catch { }
+        if (box.Items.Count > 0) box.SelectedIndex = 0;
     }
 
     void HookSliders() {
@@ -287,7 +498,7 @@ namespace SurroundLink {
         };
         delaySlider.ValueChanged += (s, e) => {
             int ms = (int)Math.Round(delaySlider.Value);
-            Get<TextBlock>("DelayText").Text = ms + " ms";
+            Get<TextBlock>("DelayText").Text = (ms > 0 ? "+" : "") + ms + " ms";
             delayDebounceTimer.Stop();
             delayDebounceTimer.Start();
         };
@@ -396,6 +607,33 @@ namespace SurroundLink {
         timeout.Start();
     }
 
+    string BuildRoutingAndCodecArgs() {
+        var tp = SelectedId("TransportSelect", "auto");
+        var codec = SelectedId("CodecSelect", "auto");
+        bool autoSync = Get<CheckBox>("AutoSyncBox").IsChecked == true;
+        bool ctrl = Get<CheckBox>("ControlledRoutingBox").IsChecked == true;
+        var sb = new System.Text.StringBuilder();
+        sb.Append(" --mode ").Append(currentMode)
+          .Append(" --op-mode ").Append(currentOpMode)
+          .Append(" --codec ").Append(codec)
+          .Append(" --delay ").Append((int)Math.Round(Get<Slider>("DelaySlider").Value))
+          .Append(" --cal-offset ").Append(currentCalOffsetMs.ToString("F2", CultureInfo.InvariantCulture));
+        if (autoSync) sb.Append(" --auto-sync");
+        if (ctrl) {
+            var cap = Get<ComboBox>("CaptureDeviceSelect").SelectedItem as AudioDeviceItem;
+            var front = Get<ComboBox>("FrontDeviceSelect").SelectedItem as AudioDeviceItem;
+            if (cap == null || front == null)
+                throw new InvalidOperationException("Select both virtual capture and physical front speaker devices first.");
+            if (string.Equals(cap.Id, front.Id, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Feedback-loop protection: Capture and Front devices cannot match.");
+            sb.Append(" --routing controlled --capture-device \"").Append(cap.Id)
+              .Append("\" --front-device \"").Append(front.Id).Append("\"");
+        } else {
+            sb.Append(" --routing loopback");
+        }
+        return sb.ToString();
+    }
+
     void Start() {
         if (pair != null) {
             pair.Scan();
@@ -404,6 +642,7 @@ namespace SurroundLink {
         }
         var a = Get<ComboBox>("Adapters").SelectedItem as Adapter;
         if (a == null) throw new InvalidOperationException("Connect to Wi-Fi or a hotspot first.");
+        activeTransportMode = "wifi";
         try {
             pair = new Pairing(a.Address, a.Mask, a.Gateways);
             var active = pair;
@@ -419,10 +658,10 @@ namespace SurroundLink {
                 Log("Discovery socket error: " + msg);
             });
 
-            var modeArg = currentMode;
-            var delayArg = (int)Math.Round(Get<Slider>("DelaySlider").Value);
+            var tp = SelectedId("TransportSelect", "auto");
+            var hostArgs = "-u engine/host.py --desktop --bind " + a.Address + " --transport " + tp + BuildRoutingAndCodecArgs();
             host = Spawn(System.IO.Path.Combine(root, "runtime/python.exe"),
-                "-u engine/host.py --desktop --bind " + a.Address + " --mode " + modeArg + " --delay " + delayArg,
+                hostArgs,
                 (p, line) => OnHostLine(p, line),
                 p => {
                     if (host == p) {
@@ -432,16 +671,58 @@ namespace SurroundLink {
                     }
                 });
             Get<ComboBox>("Adapters").IsEnabled = false;
-            Get<TextBlock>("DiagHostState").Text = "Audio host: starting…";
+            Get<TextBlock>("DiagHostState").Text = "Audio host: starting (" + tp.ToUpperInvariant() + ")…";
             Get<TextBlock>("DiagBind").Text = "Interface: " + a;
             timer.Start();
             pair.Scan();
             SetState("Opening audio host…", "Preparing", "#E5A94C");
-            Log("Audio host started on " + a.Address);
+            Log("Audio host started (" + tp + ", op_mode=" + currentOpMode + ")");
+            UpdateSyncSummaryBanner();
         } catch {
             End();
             throw;
         }
+    }
+
+    void StartBluetooth() {
+        if (host != null || pair != null) End();
+        var bt = Get<ComboBox>("BtDeviceSelect").SelectedItem as BtDeviceItem;
+        if (bt == null) throw new InvalidOperationException("No OS-paired Bluetooth device selected. Pair your phone in Windows Bluetooth settings first.");
+        activeTransportMode = "bluetooth";
+        var hostArgs = "-u engine/host.py --desktop --transport bluetooth --bt-address " + bt.Address + BuildRoutingAndCodecArgs();
+        host = Spawn(System.IO.Path.Combine(root, "runtime/python.exe"),
+            hostArgs,
+            (p, line) => OnHostLine(p, line),
+            p => {
+                if (host == p) {
+                    var last = Get<TextBlock>("Values").Text;
+                    End();
+                    SetState("Bluetooth host stopped. " + last, "Idle", "#9DA8B3");
+                }
+            });
+        Get<TextBlock>("DiagHostState").Text = "Audio host: connecting via Bluetooth RFCOMM…";
+        Get<TextBlock>("DiagBind").Text = "Bluetooth peer: " + bt.Name + " (" + bt.Address + ")";
+        SetState("Connecting over Bluetooth Classic RFCOMM…", "Connecting BT", "#E5A94C");
+        Log("Starting Bluetooth RFCOMM host for " + bt.Name);
+        UpdateSyncSummaryBanner();
+    }
+
+    string CurrentRouteKey() {
+        bool ctrl = Get<CheckBox>("ControlledRoutingBox").IsChecked == true;
+        string tp = activeTransportMode == "bluetooth" ? "bt" : SelectedId("TransportSelect", "auto");
+        return tp + "|" + (ctrl ? "controlled" : "loopback") + "|" + currentOpMode;
+    }
+
+    void LoadSavedOffsetForDevice(string fp) {
+        activeDeviceFp = fp ?? "";
+        if (string.IsNullOrEmpty(activeDeviceFp)) return;
+        double saved = trusted.GetCalibrationOffset(activeDeviceFp, CurrentRouteKey());
+        currentCalOffsetMs = saved;
+        Get<TextBlock>("AutoCalResultText").Text = string.Format(
+            CultureInfo.InvariantCulture,
+            "Saved calibration offset ({0}): {1:F1} ms",
+            CurrentRouteKey(), saved);
+        SendHost("CAL_OFFSET " + saved.ToString("F2", CultureInfo.InvariantCulture));
     }
 
     void OnPhoneFound(Pairing active, Phone phone) {
@@ -497,6 +778,7 @@ namespace SurroundLink {
 
     void OnPhoneApproved(Pairing active, string nonce, string fingerprint) {
         if (active != pair || ticket == null) return;
+        LoadSavedOffsetForDevice(fingerprint);
         var td = trusted.Find(fingerprint);
         bool autoApprove = td != null && td.AutoConnect && (Get<CheckBox>("AutoApproveBox").IsChecked == true);
         if (autoApprove) {
@@ -539,12 +821,28 @@ namespace SurroundLink {
         if (p != host) return;
         if (line.StartsWith("Pairing ticket: ")) {
             ticket = line.Substring(16);
-            Get<TextBlock>("DiagHostState").Text = "Audio host: listening on TCP 47832 (TLS)";
+            Get<TextBlock>("DiagHostState").Text = activeTransportMode == "bluetooth"
+                ? "Audio host: Bluetooth RFCOMM active"
+                : "Audio host: listening on TCP 47832 (TLS) / UDP 47833";
             SendLevels();
             SendHost("MODE " + currentMode);
+            SendHost("OPMODE " + currentOpMode);
+            SendHost("AUTOSYNC " + (Get<CheckBox>("AutoSyncBox").IsChecked == true ? "1" : "0"));
             if (muted) SendHost("MUTE 1");
-            SetState("Searching for discoverable phones…", "Discovering", "#7BD8BF");
-            Log("Host listening (TLS identity ready)");
+            if (activeTransportMode != "bluetooth") {
+                SetState("Searching for discoverable phones…", "Discovering", "#7BD8BF");
+                Log("Host listening (TLS + AES-GCM UDP ready)");
+            }
+        } else if (line.StartsWith("BT_APPROVAL ")) {
+            Log("Bluetooth pairing code: " + line.Substring(12));
+            SetState("Verify Bluetooth code on phone: " + line.Substring(12), "Awaiting BT approval", "#E5A94C");
+        } else if (line.StartsWith("BT_CONNECTED ")) {
+            var info = line.Substring(13).Split('|');
+            if (info.Length >= 2) {
+                activeDeviceFp = info[1].Trim();
+                LoadSavedOffsetForDevice(activeDeviceFp);
+            }
+            Log("Authenticated Bluetooth peer: " + line.Substring(13));
         } else if (line.StartsWith("LEVEL ")) {
             var parts = line.Split(' ');
             double f, r;
@@ -558,22 +856,114 @@ namespace SurroundLink {
                 Get<TextBlock>("FrontLevelText").Text = fp + "%";
                 Get<TextBlock>("RearLevelText").Text = rp + "%";
             }
+        } else if (line.StartsWith("SYNC_STATUS ")) {
+            var summary = line.Substring(12);
+            Get<TextBlock>("DiagSyncLine").Text = "Sync: " + summary;
         } else if (line.StartsWith("STREAM ")) {
             connectedStream = true;
             var info = line.Substring(7);
             Get<TextBlock>("Values").Text = info;
             var name = pendingPhone != null ? pendingPhone.Name : "Galaxy / Android";
             UpdateRoomDiagram(true, name);
-            SetState("Rear speaker connected · " + currentMode, "Playing", "#56BFA2");
+            SetState("Rear speaker connected · " + currentMode + " (" + currentOpMode + ")", "Playing", "#56BFA2");
         } else if (line.StartsWith("Session ended:")) {
             connectedStream = false;
             UpdateRoomDiagram(false, "");
             Get<ProgressBar>("FrontMeter").Value = 0;
             Get<ProgressBar>("RearMeter").Value = 0;
             Get<TextBlock>("Values").Text = line;
+            Get<TextBlock>("DiagSyncLine").Text = "Sync pipeline: waiting";
             Log(line);
             SetState("Listening for a rear speaker", "Discovering", "#7BD8BF");
         }
+    }
+
+    void RunAutoCalibration() {
+        if (host == null || !connectedStream)
+            throw new InvalidOperationException("Connect a speaker first before running Auto Sync Calibration.");
+        if (calibrating) return;
+        calibrating = true;
+        Get<Button>("AutoCalBtn").IsEnabled = false;
+        Get<TextBlock>("AutoCalResultText").Text = "Recording isolated front and rear calibration chirps (3.0 s)…";
+        SetState("Running Auto Sync Calibration chirp measurement…", "Calibrating", "#E5A94C");
+
+        string capExe = System.IO.Path.Combine(root, "engine/build/Capture.exe");
+        string pyExe = System.IO.Path.Combine(root, "runtime/python.exe");
+        string tempWav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sl_autocal_" + Guid.NewGuid().ToString("N") + ".wav");
+
+        new Thread(() => {
+            try {
+                var started = new ManualResetEvent(false);
+                var mic = new Process {
+                    StartInfo = new ProcessStartInfo(capExe, "--mic --seconds 3.0 --out \"" + tempWav + "\"") {
+                        WorkingDirectory = root, UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true
+                    }
+                };
+                mic.ErrorDataReceived += (s, e) => { if (e.Data != null && e.Data.Contains("MIC_START")) started.Set(); };
+                mic.Start();
+                mic.BeginErrorReadLine();
+                started.WaitOne(3000);
+                Thread.Sleep(150);
+                Later(() => SendHost("CALIBRATE_PAIR 1000"));
+                mic.WaitForExit(6000);
+
+                var py = Process.Start(new ProcessStartInfo(pyExe,
+                    "-c \"import sys, json; sys.path.insert(0,'engine'); import calibration as cal; r,s=cal.read_wav_mono(r'" + tempWav + "'); t=cal.generate_chirp(r,0.045,650,4200,0.65); print(json.dumps(cal.measure_pair_mismatch(s,t,r,1000.0)))\"") {
+                    WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+                });
+                string json = py.StandardOutput.ReadToEnd().Trim();
+                py.WaitForExit(6000);
+
+                bool valid = JsonBool(json, "valid");
+                double delta = JsonNum(json, "delta_ms", 0.0);
+                var mNeg = Regex.Match(json, "\"delta_ms\":(-?[0-9]+(?:\\.[0-9]+)?)");
+                if (mNeg.Success) double.TryParse(mNeg.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out delta);
+                double fSnr = JsonNum(json, "front_snr", 0.0);
+                double rSnr = JsonNum(json, "rear_snr", 0.0);
+                string reason = JsonStr(json, "reason");
+
+                Later(() => {
+                    calibrating = false;
+                    Get<Button>("AutoCalBtn").IsEnabled = true;
+                    if (!valid) {
+                        Get<TextBlock>("AutoCalResultText").Text = string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Calibration incomplete (front SNR {0:F1}, rear SNR {1:F1}): {2}", fSnr, rSnr, reason);
+                        SetState("Calibration needs clearer microphone signal.", "Connected", "#E5A94C");
+                        Log("Auto Sync Calibration rejected low SNR (" + fSnr.ToString("F1", CultureInfo.InvariantCulture) + " / " + rSnr.ToString("F1", CultureInfo.InvariantCulture) + ")");
+                        return;
+                    }
+                    currentCalOffsetMs = Math.Max(-400.0, Math.Min(400.0, currentCalOffsetMs + delta));
+                    SendHost("CAL_OFFSET " + currentCalOffsetMs.ToString("F2", CultureInfo.InvariantCulture));
+                    if (!string.IsNullOrEmpty(activeDeviceFp)) {
+                        trusted.SetCalibrationOffset(activeDeviceFp, CurrentRouteKey(), currentCalOffsetMs);
+                    }
+                    Get<TextBlock>("AutoCalResultText").Text = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Measured delta {0:+0.0;-0.0;0.0} ms (SNR {1:F1}/{2:F1}) -> Applied & saved offset: {3:+0.0;-0.0;0.0} ms",
+                        delta, fSnr, rSnr, currentCalOffsetMs);
+                    SetState("Calibration offset updated (" + currentCalOffsetMs.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " ms)", "Playing", "#56BFA2");
+                    Log(Get<TextBlock>("AutoCalResultText").Text);
+                });
+            } catch (Exception ex) {
+                Later(() => {
+                    calibrating = false;
+                    Get<Button>("AutoCalBtn").IsEnabled = true;
+                    Get<TextBlock>("AutoCalResultText").Text = "Calibration failed: " + ex.Message;
+                    SetState(ex.Message, "Error", "#E06C75");
+                });
+            } finally {
+                try { if (File.Exists(tempWav)) File.Delete(tempWav); } catch { }
+            }
+        }) { IsBackground = true }.Start();
+    }
+
+    void ClearSavedCalibration() {
+        currentCalOffsetMs = 0.0;
+        SendHost("CAL_OFFSET 0.00");
+        if (!string.IsNullOrEmpty(activeDeviceFp)) trusted.ClearCalibrationOffsets(activeDeviceFp);
+        Get<TextBlock>("AutoCalResultText").Text = "Saved calibration offset: 0.0 ms (cleared)";
+        Log("Reset calibration offset to 0.0 ms");
     }
 
     void ShowManualPairing() {
@@ -654,7 +1044,8 @@ namespace SurroundLink {
         public override string ToString() {
             var mode = Device.AutoConnect ? "Auto-approve on" : "Ask every time";
             var fp = Device.Fingerprint.Length >= 8 ? Device.Fingerprint.Substring(0, 8) : Device.Fingerprint;
-            return Device.DisplayName + "  ·  " + mode + "  ·  ID " + fp;
+            var cal = Device.CalibrationOffsets.Count > 0 ? " · Cal saved" : "";
+            return Device.DisplayName + "  ·  " + mode + cal + "  ·  ID " + fp;
         }
     }
 
@@ -686,12 +1077,15 @@ namespace SurroundLink {
         ticket = null;
         pendingPhone = null;
         connectedStream = false;
+        calibrating = false;
+        Get<Button>("AutoCalBtn").IsEnabled = true;
         UpdateRoomDiagram(false, "");
         Get<ProgressBar>("FrontMeter").Value = 0;
         Get<ProgressBar>("RearMeter").Value = 0;
         Get<TextBlock>("FrontLevelText").Text = "0%";
         Get<TextBlock>("RearLevelText").Text = "0%";
         Get<TextBlock>("DiagHostState").Text = "Audio host: stopped";
+        Get<TextBlock>("DiagSyncLine").Text = "Sync pipeline: idle";
         Get<TextBlock>("Instructions").Text = "";
         Get<ComboBox>("Adapters").IsEnabled = true;
         Get<ComboBox>("Devices").Items.Clear();

@@ -9,3 +9,5 @@ __pycache__/
 *.jks
 .idea/
 *.iml
+third_party/opus/
+.cxx/

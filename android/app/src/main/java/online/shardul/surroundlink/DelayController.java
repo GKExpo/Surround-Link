@@ -2,16 +2,24 @@ package online.shardul.surroundlink;
 
 final class DelayController {
     static final int MIN_SAFE_BUFFER_MS = 25;
+    static final int MIN_LOW_LATENCY_BUFFER_MS = 8;
     static final int MAX_DELAY_MS = 500;
     static final int MIN_DELAY_MS = -500;
     static final int LARGE_JUMP_THRESHOLD_MS = 120;
 
     private StabilityProfile profile;
-    private final boolean controlledFrontMode;
+    private int minSafeBufferMs = MIN_SAFE_BUFFER_MS;
+    private int customInitialMs = -1;
+    private int customMinMs = -1;
+    private int customMaxMs = -1;
+    private boolean customAdaptive = true;
+    private boolean controlledFrontMode;
 
     private int requestedDelayMs;
+    private int hostAutoDelayMs;
     private int effectiveDelayMs;
     private double appliedDelayMs;
+    private double appliedHostDelayMs;
     private int adaptiveExtraMs;
 
     private double smoothedJitterMs;
@@ -40,10 +48,37 @@ final class DelayController {
         return Math.max(MIN_DELAY_MS, Math.min(MAX_DELAY_MS, ms));
     }
 
+    synchronized void setOperatingMode(OperatingMode mode, boolean controlledFront) {
+        if (mode == null) return;
+        int prevTarget = getTargetBufferMs();
+        this.controlledFrontMode = controlledFront;
+        this.minSafeBufferMs = mode.lowLatencyEngine ? MIN_LOW_LATENCY_BUFFER_MS : MIN_SAFE_BUFFER_MS;
+        this.customInitialMs = mode.initialBufferMs;
+        this.customMinMs = mode.minBufferMs;
+        this.customMaxMs = mode.maxBufferMs;
+        this.customAdaptive = mode.adaptive;
+        this.adaptiveExtraMs = 0;
+        recomputeEffective();
+        int newTarget = getTargetBufferMs();
+        if (Math.abs(newTarget - prevTarget) > LARGE_JUMP_THRESHOLD_MS) {
+            pendingReanchor = true;
+            appliedDelayMs = effectiveDelayMs;
+        }
+    }
+
+    synchronized void setControlledFrontMode(boolean controlledFront) {
+        if (this.controlledFrontMode != controlledFront) {
+            this.controlledFrontMode = controlledFront;
+            recomputeEffective();
+        }
+    }
+
     synchronized void setStabilityProfile(StabilityProfile newProfile) {
         if (newProfile == null || newProfile == this.profile) return;
         int prevTarget = getTargetBufferMs();
         this.profile = newProfile;
+        this.customInitialMs = -1;
+        this.minSafeBufferMs = newProfile == StabilityProfile.ULTRA_LOW_LATENCY ? MIN_LOW_LATENCY_BUFFER_MS : MIN_SAFE_BUFFER_MS;
         this.adaptiveExtraMs = 0;
         recomputeEffective();
         int newTarget = getTargetBufferMs();
@@ -75,27 +110,47 @@ final class DelayController {
         } else if (controlledFrontMode) {
             effectiveDelayMs = requestedDelayMs;
         } else {
-            // In uncontrolled WASAPI mode, never trim buffer below MIN_SAFE_BUFFER_MS.
-            int minAllowed = -(base - MIN_SAFE_BUFFER_MS);
+            // In uncontrolled WASAPI mode, never trim buffer below minSafeBufferMs.
+            int minAllowed = -(base - minSafeBufferMs);
             effectiveDelayMs = Math.max(requestedDelayMs, minAllowed);
         }
     }
 
     synchronized int getBaselineBufferMs() {
+        if (customInitialMs > 0) {
+            if (!customAdaptive) return customInitialMs;
+            return Math.max(customMinMs, Math.min(customMaxMs, customInitialMs + adaptiveExtraMs));
+        }
         if (!profile.adaptive) {
             return profile.initialTargetMs;
         }
         return Math.max(profile.minTargetMs, Math.min(profile.maxTargetMs, profile.initialTargetMs + adaptiveExtraMs));
     }
 
+    synchronized void setHostAutoDelayMs(int ms) {
+        int clamped = Math.max(0, Math.min(MAX_DELAY_MS, ms));
+        if (this.hostAutoDelayMs == clamped) return;
+        int prevDesired = getDesiredTargetBufferMs();
+        this.hostAutoDelayMs = clamped;
+        int newDesired = getDesiredTargetBufferMs();
+        if (Math.abs(newDesired - prevDesired) > LARGE_JUMP_THRESHOLD_MS) {
+            pendingReanchor = true;
+            appliedHostDelayMs = clamped;
+            driftIntegral = 0;
+        } else {
+            driftIntegral = 0;
+        }
+    }
+
     synchronized int getTargetBufferMs() {
         int delayPart = controlledFrontMode ? Math.max(0, (int) Math.round(appliedDelayMs)) : (int) Math.round(appliedDelayMs);
-        return Math.max(MIN_SAFE_BUFFER_MS, getBaselineBufferMs() + delayPart);
+        int autoPart = (int) Math.round(appliedHostDelayMs);
+        return Math.max(minSafeBufferMs, getBaselineBufferMs() + delayPart + autoPart);
     }
 
     synchronized int getDesiredTargetBufferMs() {
         int delayPart = controlledFrontMode ? Math.max(0, effectiveDelayMs) : effectiveDelayMs;
-        return Math.max(MIN_SAFE_BUFFER_MS, getBaselineBufferMs() + delayPart);
+        return Math.max(minSafeBufferMs, getBaselineBufferMs() + delayPart + hostAutoDelayMs);
     }
 
     synchronized int getMaxAllowedBufferMs() {
@@ -110,7 +165,11 @@ final class DelayController {
 
     synchronized void recordNetworkTiming(double interarrivalJitterMs, int currentUnderruns, long nowMs) {
         smoothedJitterMs += (Math.min(100.0, Math.max(0.0, interarrivalJitterMs)) - smoothedJitterMs) * 0.15;
-        if (!profile.adaptive) {
+        boolean adaptive = customInitialMs > 0 ? customAdaptive : profile.adaptive;
+        int initTarget = customInitialMs > 0 ? customInitialMs : profile.initialTargetMs;
+        int minTarget = customInitialMs > 0 ? customMinMs : profile.minTargetMs;
+        int maxTarget = customInitialMs > 0 ? customMaxMs : profile.maxTargetMs;
+        if (!adaptive) {
             lastUnderrunSnapshot = currentUnderruns;
             return;
         }
@@ -125,13 +184,13 @@ final class DelayController {
         if (newUnderruns > 0 || smoothedJitterMs > 22.0) {
             lastCleanWindowStartMs = nowMs;
             if (nowMs - lastAdaptationMs >= 2500) {
-                int maxExtra = profile.maxTargetMs - profile.initialTargetMs;
-                adaptiveExtraMs = Math.min(maxExtra, adaptiveExtraMs + 20);
+                int maxExtra = maxTarget - initTarget;
+                adaptiveExtraMs = Math.min(maxExtra, adaptiveExtraMs + 15);
                 lastAdaptationMs = nowMs;
                 recomputeEffective();
             }
         } else if (nowMs - lastCleanWindowStartMs >= 20000 && smoothedJitterMs < 12.0 && nowMs - lastAdaptationMs >= 5000) {
-            int minExtra = profile.minTargetMs - profile.initialTargetMs;
+            int minExtra = minTarget - initTarget;
             if (adaptiveExtraMs > minExtra) {
                 adaptiveExtraMs = Math.max(minExtra, adaptiveExtraMs - 10);
                 lastAdaptationMs = nowMs;
@@ -161,18 +220,23 @@ final class DelayController {
         smoothedOccupancyMs += (currentOccupancyMs - smoothedOccupancyMs) * 0.08;
 
         double diffMs = effectiveDelayMs - appliedDelayMs;
+        double diffHostMs = hostAutoDelayMs - appliedHostDelayMs;
         double slewRate = 0.0;
-        if (Math.abs(diffMs) > 1.5) {
-            // Positive diffMs means we want MORE delay (accumulate audio => read slightly slower < 1.0).
-            // Negative diffMs means we want LESS delay (consume audio slightly faster > 1.0).
-            double maxStepRate = 0.012; // +-1.2% smooth pitch-safe slew (~12 ms/sec)
-            slewRate = diffMs > 0 ? -maxStepRate : maxStepRate;
-            double deltaApplied = -slewRate * tickMs;
-            if (Math.abs(deltaApplied) >= Math.abs(diffMs)) {
-                appliedDelayMs = effectiveDelayMs;
-                slewRate = 0.0;
+        if (Math.abs(diffMs) > 1.5 || Math.abs(diffHostMs) > 1.5) {
+            double maxStepRate = 0.03; // +-3.0% smooth pitch-safe slew (~30 ms/sec)
+            double primaryDiff = Math.abs(diffHostMs) > Math.abs(diffMs) ? diffHostMs : diffMs;
+            slewRate = primaryDiff > 0 ? -maxStepRate : maxStepRate;
+            if (Math.abs(diffMs) > 1.5) {
+                double dU = (diffMs > 0 ? 1.0 : -1.0) * maxStepRate * tickMs;
+                appliedDelayMs = Math.abs(dU) >= Math.abs(diffMs) ? effectiveDelayMs : appliedDelayMs + dU;
             } else {
-                appliedDelayMs += deltaApplied;
+                appliedDelayMs = effectiveDelayMs;
+            }
+            if (Math.abs(diffHostMs) > 1.5) {
+                double dH = (diffHostMs > 0 ? 1.0 : -1.0) * maxStepRate * tickMs;
+                appliedHostDelayMs = Math.abs(dH) >= Math.abs(diffHostMs) ? hostAutoDelayMs : appliedHostDelayMs + dH;
+            } else {
+                appliedHostDelayMs = hostAutoDelayMs;
             }
             playbackRate = 1.0 + slewRate;
             driftPpm = Math.round(slewRate * 1_000_000.0);
@@ -180,6 +244,7 @@ final class DelayController {
         }
 
         appliedDelayMs = effectiveDelayMs;
+        appliedHostDelayMs = hostAutoDelayMs;
         double targetMs = getTargetBufferMs();
         double occErrorMs = smoothedOccupancyMs - targetMs;
 
@@ -197,7 +262,7 @@ final class DelayController {
     synchronized int getEffectiveDelayMs() { return effectiveDelayMs; }
     synchronized int getAppliedDelayMs() { return (int) Math.round(appliedDelayMs); }
     synchronized boolean isClamped() { return effectiveDelayMs != requestedDelayMs; }
-    synchronized boolean isAdjusting() { return Math.abs(effectiveDelayMs - appliedDelayMs) > 2.0; }
+    synchronized boolean isAdjusting() { return Math.abs(effectiveDelayMs - appliedDelayMs) > 2.0 || Math.abs(hostAutoDelayMs - appliedHostDelayMs) > 2.0; }
     synchronized double getSmoothedJitterMs() { return smoothedJitterMs; }
     synchronized double getPlaybackRate() { return playbackRate; }
     synchronized int getDriftPpm() { return (int) Math.round(driftPpm); }

@@ -1,18 +1,20 @@
 # SurroundLink by STC — Implementation Plan & Roadmap
 
 ## Current Milestone
-**Milestone M3 (`v0.2.1` Audio Stability, Synchronization, Permanent Docs & Official Release)** — Decoupled audio engine implemented and delay-sweep verified (`0` underruns across `9,000` frames); active 10-minute sustained hardware benchmark in progress prior to tagging and publishing `v0.2.1`.
+**Milestone M4 (`v0.3.0` Real-Time Audio Engine, Bluetooth RFCOMM, Controlled Sync & Pre-Release)** — Implemented, hardware-benchmarked on Dell G15 5530 + Samsung Galaxy A16 5G (`SM-A166P`), unit/JVM-tested (`14/14` Python + `WireTest` + `AudioEngineTest`), packaged (`SurroundLink-Setup-x64.exe`, `SurroundLink-Windows-x64.zip`, `SurroundLink-Android-debug.apk`), installed on test hardware, documented, and ready for official `v0.3.0` pre-release publication.
 
 ## Completed Milestones
-- **M0 — Initialization & Core Signal Path (Codex):** `Capture.cs`, `PrivateNetwork.cs`, `host.py` (`SL01` TLS + PCM), `front.py`, `Wire.java`, `Receiver.java`, initial `MainActivity.java`, unit tests, and initial GitHub publication (`aaf5cb9`).
-- **M1 — Interrupted Desktop Shell & Compose Scaffolding (Codex):** Initial WPF `Shell.xaml`/`Desktop.cs`/`Pairing.cs`/`package.ps1`/`setup.iss`, Gradle 8.13 + Material 3 Compose setup, `Nearby.java`, and `SpeakerService.java`.
-- **M2 (`v0.2.0`) — Takeover Completion, Modernization & Phone Hotspot E2E (Antigravity):** Completed DSP modes, DPAPI `TrustedStore`, dark WPF UI, Jetpack Compose `MainActivity.kt`, Phone Hotspot discovery/approval/streaming, Desktop window restore fix (`651414d`), and published `v0.2.0` pre-release (`467910648`).
-- **M3 (`v0.2.1`) — Audio Stability & Synchronization (Antigravity, verifying 10m sustained run):**
-  - Built decoupled `PcmRingBuffer`, `DelayController`, `StabilityProfile`, two-thread `Receiver`, `Capture.cs` 1 ms timer + preallocated buffers, `host.py` sample-timeline WASAPI & `-500..+500 ms` controlled WAV delay, and debounced sliders.
-  - Verified 9/9 Python tests, `WireTest` + `AudioEngineTest` JVM tests, and `0`-underrun live Galaxy delay sweep (`-200..+350 ms`).
+- **M0–M1 (Codex):** Initial WASAPI helpers, `SL01` TLS PCM host, initial WPF & Material 3 scaffolding.
+- **M2 (`v0.2.0`, Antigravity):** Complete DSP modes, DPAPI `TrustedStore`, Phone Hotspot E2E, `SurroundLink.exe` + Inno Setup, published `v0.2.0` pre-release (`467910648`).
+- **M3 (`v0.2.1`, Antigravity):** Decoupled Android `PcmRingBuffer` (`2,000 ms`) + `DelayController` + 6 Stability Profiles + sample-count WASAPI pacing (`0` underruns over 10 min), published `v0.2.1` (`468038063`).
+- **M4 (`v0.3.0`, Antigravity):**
+  - Native C++/NDK `Oboe/AAudio` (`10.7 ms` buf, `19.5–20.6 ms` HAL, `12.5x` lower HAL than `v0.2.1`), `AudioTrack/LowLatency`, and preserved `Compatibility` fallback.
+  - Controlled Windows `FrontRenderer.exe` (`IAudioClient3`) + `Capture.exe --device` virtual endpoint routing (`Steam Streaming Speakers` verified at `-1.04 ms`).
+  - Encrypted `SLU1` UDP + `libopus` (`5 ms` low-delay + PLC) + `Bluetooth Classic RFCOMM` (`SLB1` mutual RSA-2048 + AES-256-GCM) + Operating Modes + bidirectional Auto Sync Calibration.
+  - Full `docs/` expansion, SysVAD driver scaffold (`windows/driver/sysvad/`), `test_v030.py`, and updated Windows/Android UIs & screenshots.
 
-## Remaining Tasks (Priority Order)
-1. **Complete 10-Minute Sustained Benchmark & Publish `v0.2.1` Release (P0, active):** Record final 10-minute hardware telemetry, commit/push docs, tag `v0.2.1`, publish GitHub Release with `SHA256SUMS.txt`, and independently download-verify all assets.
-2. **Owner Audible & Acoustic Check (P0):** Owner listening confirmation on Dell + Galaxy SM-A166P and external-mic impulse alignment in `--wav` mode.
-3. **Wi-Fi Direct / LAN Verification (P1):** Test `PrivateNetwork.exe` with Windows Mobile Hotspot (`Local Area Connection* 4`) turned off, and verify shared-router LAN mode independently.
-4. **System-Wide Controlled Front Delay & Signing (P2):** Evaluate signed virtual audio endpoint for system-wide front delay, optional Oboe/UDP transport if ever needed, and commercial Authenticode / Android release signing.
+## Remaining Tasks (Post-`v0.3.0` Preview)
+1. **Owner Human-Ear Listening Confirmation (P0):** Owner evaluates movie, anime, YouTube, and gaming playback in-room with Controlled Audio Routing + Auto Sync Calibration.
+2. **OS-Paired Bluetooth RFCOMM Hardware Benchmark (P1):** After interactive Windows <-> Android Bluetooth pairing by the owner, measure live RFCOMM Opus latency, throughput, and acoustic sync vs Wi-Fi UDP.
+3. **Proprietary SysVAD Virtual Audio Driver Build & Signing (P2):** Implement full WDK PortCls/WaveRT driver from Microsoft SysVAD in an isolated Windows 11 VM, pass HLK tests, and complete EV Code Signing + Microsoft Hardware Dev Center Attestation Signing.
+4. **Commercial App Signing (P2):** Apply Authenticode certificate for Windows EXEs/installers and release keystore signing for Android APK.

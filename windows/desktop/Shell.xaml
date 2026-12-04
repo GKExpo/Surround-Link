@@ -3,10 +3,10 @@
         Title="SurroundLink by STC"
         Background="#111317"
         Foreground="#F2F5F7"
-        Width="1040"
-        Height="720"
-        MinWidth="880"
-        MinHeight="640"
+        Width="1080"
+        Height="750"
+        MinWidth="900"
+        MinHeight="660"
         FontFamily="Segoe UI Variable, Segoe UI"
         WindowStartupLocation="CenterScreen">
   <Window.Resources>
@@ -232,7 +232,7 @@
               <TextBlock Name="RailStatus" FontSize="12.5" FontWeight="SemiBold" Foreground="#7BD8BF" Text="Idle" Margin="0,2,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock FontSize="11.5" Foreground="#9DA8B3" Text="Desktop v0.2.1 · Local-first"/>
+          <TextBlock FontSize="11.5" Foreground="#9DA8B3" Text="Desktop v0.3.0 · Real-Time Engine"/>
         </StackPanel>
 
         <StackPanel>
@@ -272,20 +272,17 @@
 
           <!-- 1. Overview -->
           <StackPanel Name="Overview">
-            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="10" Height="214" Margin="0,0,0,20">
-              <Viewbox Margin="14">
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="10" Height="198" Margin="0,0,0,14">
+              <Viewbox Margin="12">
                 <Canvas Width="540" Height="186">
                   <Ellipse Canvas.Left="125" Canvas.Top="12" Width="290" Height="162" Stroke="#2A343C" StrokeThickness="1.2"/>
                   <Ellipse Canvas.Left="165" Canvas.Top="36" Width="210" Height="114" Stroke="#30383F" StrokeDashArray="4 3"/>
-                  <!-- Front Laptop -->
                   <Rectangle Canvas.Left="234" Canvas.Top="14" Width="72" Height="38" RadiusX="5" RadiusY="5" Stroke="#7BD8BF" StrokeThickness="2.5" Fill="#20252C"/>
                   <Path Data="M224,57 L316,57" Stroke="#7BD8BF" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                   <TextBlock Canvas.Left="330" Canvas.Top="24" Foreground="#F2F5F7" FontSize="12.5" FontWeight="SemiBold" Text="Windows · Front"/>
-                  <TextBlock Canvas.Left="330" Canvas.Top="41" Foreground="#9DA8B3" FontSize="11" Text="Local speakers"/>
-                  <!-- Listener -->
+                  <TextBlock Name="RoomFrontSub" Canvas.Left="330" Canvas.Top="41" Foreground="#9DA8B3" FontSize="11" Text="Local speakers"/>
                   <Ellipse Canvas.Left="262" Canvas.Top="84" Width="16" Height="16" Fill="#F2F5F7"/>
                   <TextBlock Canvas.Left="286" Canvas.Top="84" Foreground="#9DA8B3" FontSize="11" Text="Listener"/>
-                  <!-- Rear Phone (only highlighted when connected/playing) -->
                   <Rectangle Name="RoomPhoneRect" Canvas.Left="256" Canvas.Top="126" Width="28" Height="46" RadiusX="6" RadiusY="6" Stroke="#4A5560" StrokeThickness="2.5" Fill="#171A20"/>
                   <Ellipse Name="RoomPhoneDot" Canvas.Left="267" Canvas.Top="133" Width="6" Height="6" Fill="#4A5560"/>
                   <TextBlock Name="RoomPhoneLabel" Canvas.Left="300" Canvas.Top="131" Foreground="#9DA8B3" FontSize="12.5" FontWeight="SemiBold" Text="Rear phone · Not connected"/>
@@ -294,17 +291,28 @@
               </Viewbox>
             </Border>
 
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,14">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                  <TextBlock FontWeight="SemiBold" Text="Operating mode"/>
+                  <TextBlock Name="SyncSummaryText" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="12" Foreground="#7BD8BF" Text="Routing: WASAPI Loopback · UDP Real-Time"/>
+                </DockPanel>
+                <ComboBox Name="OpModeSelect" Margin="0,4,0,6"/>
+                <TextBlock Name="OpModeDesc" Style="{StaticResource Muted}" FontSize="12" Text="Synchronized Cinema: Balanced real-time UDP streaming with low-latency front/rear alignment."/>
+              </StackPanel>
+            </Border>
+
             <TextBlock Style="{StaticResource SectionLabel}" Text="Nearby &amp; paired speaker"/>
-            <TextBlock Name="Hint" Style="{StaticResource Muted}" Margin="0,0,0,10" Text="Open SurroundLink on Android, enable Discoverable, then click Find speakers."/>
-            <ComboBox Name="Devices" Margin="0,0,0,10"/>
+            <TextBlock Name="Hint" Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Open SurroundLink on Android, enable Discoverable, then click Find speakers."/>
+            <ComboBox Name="Devices" Margin="0,0,0,8"/>
             <CheckBox Name="RememberPhoneBox" IsChecked="True" Content="Remember this speaker as a trusted device after approval"/>
-            <WrapPanel Margin="0,2,0,16">
+            <WrapPanel Margin="0,2,0,12">
               <Button Name="Search" Style="{StaticResource PrimaryButton}" Content="Find speakers"/>
               <Button Name="Invite" Content="Connect"/>
               <Button Name="Stop" Content="End session"/>
             </WrapPanel>
 
-            <Grid Margin="0,4,0,0">
+            <Grid Margin="0,2,0,0">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="24"/>
@@ -343,7 +351,7 @@
             </WrapPanel>
 
             <TextBlock Style="{StaticResource SectionLabel}" Text="Trusted devices"/>
-            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Stored encrypted with Windows DPAPI for your account (public identity fingerprint only)."/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Stored encrypted with Windows DPAPI for your account (public identity fingerprint, optional Bluetooth MAC, and saved calibration offsets)."/>
             <ListBox Name="TrustedList" Height="130" Margin="0,0,0,10"/>
             <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Selected trusted device alias"/>
             <Grid Margin="0,0,0,10">
@@ -365,7 +373,7 @@
           <StackPanel Name="Studio" Visibility="Collapsed">
             <TextBlock Style="{StaticResource SectionLabel}" Text="Sound profile"/>
             <ComboBox Name="ModeSelect" Margin="0,0,0,6"/>
-            <TextBlock Name="ModeDesc" Style="{StaticResource Muted}" Margin="0,0,0,16" Text="Cinema: warm stereo ambience extraction (120 Hz–7 kHz) for movies and shows."/>
+            <TextBlock Name="ModeDesc" Style="{StaticResource Muted}" Margin="0,0,0,16" Text="Cinema: warm stereo ambience extraction (120 Hz–7 kHz) for movies and TV."/>
 
             <DockPanel Margin="0,0,0,4">
               <TextBlock Name="GainText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="75%"/>
@@ -400,25 +408,39 @@
               </StackPanel>
             </Border>
 
-            <TextBlock Style="{StaticResource Muted}" Text="Note: In system-loopback mode, Windows multimedia output owns front speaker volume. Use Mirror mode to verify basic path connectivity when testing mono or speech audio."/>
+            <TextBlock Style="{StaticResource Muted}" Text="Use Mirror mode for acoustic synchronization checks and path verification; Cinema, Anime, Music, and Gaming extract stereo side ambience for the rear phone."/>
           </StackPanel>
 
           <!-- 4. Calibration -->
           <StackPanel Name="Calibration" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource SectionLabel}" Text="Presentation delay"/>
-            <DockPanel Margin="0,0,0,4">
-              <TextBlock Name="DelayText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="100 ms"/>
-              <TextBlock Style="{StaticResource Muted}" Text="Host timestamp offset added to rear frames (0–500 ms)"/>
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Acoustic synchronization &amp; fine delay trim"/>
+            <CheckBox Name="AutoSyncBox" IsChecked="True" Content="Automatic bidirectional front/rear latency compensation (uses Controlled Routing when enabled)"/>
+            <DockPanel Margin="0,4,0,4">
+              <TextBlock Name="DelayText" DockPanel.Dock="Right" Foreground="#7BD8BF" FontWeight="SemiBold" Text="0 ms"/>
+              <TextBlock Style="{StaticResource Muted}" Text="Fine front/rear manual trim (-500 to +500 ms; 0 ms = auto-aligned)"/>
             </DockPanel>
-            <Slider Name="DelaySlider" Minimum="0" Maximum="500" Value="100" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,6,0,14"/>
-            <WrapPanel Margin="0,0,0,18">
-              <Button Name="DelayResetBtn" Content="Reset to 100 ms"/>
-              <Button Name="CalibrationTestBtn" Style="{StaticResource PrimaryButton}" Content="Test rear chime"/>
+            <Slider Name="DelaySlider" Minimum="-500" Maximum="500" Value="0" IsSnapToTickEnabled="True" TickFrequency="5" Margin="0,6,0,14"/>
+            <WrapPanel Margin="0,0,0,16">
+              <Button Name="DelayResetBtn" Content="Reset to 0 ms"/>
+              <Button Name="CalibrationTestBtn" Content="Test rear chime"/>
             </WrapPanel>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="Auto Sync Calibration (Local Microphone Measurement)"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,10" Text="Explicitly triggered by you: plays an isolated calibration chirp on the laptop front speakers followed 1.0 s later by the rear smartphone, measures the true acoustic arrival offset on the PC microphone, and saves the offset per device and transport route."/>
+                <WrapPanel Margin="0,0,0,8">
+                  <Button Name="AutoCalBtn" Style="{StaticResource PrimaryButton}" Content="Run Auto Sync Calibration"/>
+                  <Button Name="ClearCalBtn" Content="Reset saved offset"/>
+                </WrapPanel>
+                <TextBlock Name="AutoCalResultText" Foreground="#7BD8BF" FontSize="12.5" Text="Saved calibration offset: 0.0 ms (not yet measured in this session)"/>
+              </StackPanel>
+            </Border>
+
             <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14">
               <StackPanel>
-                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="About front/rear synchronization"/>
-                <TextBlock Style="{StaticResource Muted}" Text="WASAPI loopback captures audio already sent to the laptop speakers, so Windows renders front audio immediately without host buffering. Fine-tune arrival alignment using the negative/positive rear trim inside the Android Calibration sheet. Controlled WAV playback (via host CLI) remains available for deterministic front/rear delay testing."/>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="How controlled compensation works"/>
+                <TextBlock Style="{StaticResource Muted}" Text="In standard WASAPI loopback mode, Windows sends audio straight to your speakers so host-side front buffering cannot occur. Enable Controlled System-Wide Routing on the Connectivity page (selecting an authorized virtual audio endpoint plus your physical front speakers) to let SurroundLink align front and rear acoustically within milliseconds."/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -428,7 +450,7 @@
             <TextBlock Style="{StaticResource SectionLabel}" Text="Phone-facing network adapter"/>
             <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Select the Windows network adapter connected to your smartphone (Phone Hotspot, Windows Hotspot, or shared Wi-Fi)."/>
             <ComboBox Name="Adapters" Margin="0,0,0,10"/>
-            <WrapPanel Margin="0,0,0,16">
+            <WrapPanel Margin="0,0,0,14">
               <Button Name="Refresh" Content="Refresh adapters"/>
               <Button Name="Hotspot" Content="Windows hotspot settings"/>
               <Button Name="Private" Content="Start private Wi-Fi"/>
@@ -436,8 +458,51 @@
 
             <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
               <StackPanel>
-                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="Router-free Phone Hotspot workflow (recommended fallback)"/>
-                <TextBlock Style="{StaticResource Muted}" Text="1. Enable Mobile Hotspot on your Android phone.  2. Connect Windows Wi-Fi to that hotspot.  3. Click Refresh adapters and select the Wi-Fi adapter.  4. Return to Overview and click Find speakers."/>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,8" Text="Real-time transport &amp; codec"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Connection transport"/>
+                    <ComboBox Name="TransportSelect"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Audio codec"/>
+                    <ComboBox Name="CodecSelect"/>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="Controlled System-Wide Audio Routing (Optional Virtual Endpoint)"/>
+                <CheckBox Name="ControlledRoutingBox" Content="Route Windows system audio from virtual endpoint to physical front speakers for automatic front/rear sync"/>
+                <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Virtual capture endpoint (set as Windows default playback device when controlled routing is active)"/>
+                <ComboBox Name="CaptureDeviceSelect" Margin="0,0,0,8"/>
+                <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,4" Text="Physical front speakers (FrontRenderer output — must differ from capture endpoint)"/>
+                <ComboBox Name="FrontDeviceSelect" Margin="0,0,0,10"/>
+                <WrapPanel>
+                  <Button Name="RefreshAudioDevBtn" Content="Refresh audio devices"/>
+                  <Button Name="SoundSettingsBtn" Content="Open Windows Sound settings"/>
+                </WrapPanel>
+                <TextBlock Name="RoutingStatusText" Style="{StaticResource Muted}" FontSize="12" Text="Loopback mode active. To control front speaker latency, choose a virtual endpoint (e.g. Steam Streaming Speakers or licensed VB-Cable) and separate physical speakers."/>
+              </StackPanel>
+            </Border>
+
+            <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+              <StackPanel>
+                <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="Bluetooth Classic RFCOMM (Short-Range Router-Free Fallback)"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,8" Text="Connect directly to an OS-paired Android phone via Bluetooth RFCOMM with app-level RSA-2048 identity exchange and AES-256-GCM encryption (no Wi-Fi or hotspot required)."/>
+                <ComboBox Name="BtDeviceSelect" Margin="0,0,0,8"/>
+                <WrapPanel>
+                  <Button Name="BtRefreshBtn" Content="Refresh paired Bluetooth"/>
+                  <Button Name="BtConnectBtn" Style="{StaticResource PrimaryButton}" Content="Connect via Bluetooth"/>
+                  <Button Name="BtSettingsBtn" Content="Bluetooth settings"/>
+                </WrapPanel>
               </StackPanel>
             </Border>
 
@@ -452,6 +517,7 @@
                 <TextBlock FontWeight="SemiBold" Margin="0,0,0,8" Text="Runtime telemetry"/>
                 <TextBlock Name="DiagHostState" Style="{StaticResource Muted}" Text="Audio host: stopped"/>
                 <TextBlock Name="DiagBind" Style="{StaticResource Muted}" Margin="0,4,0,0" Text="Interface: none"/>
+                <TextBlock Name="DiagSyncLine" Foreground="#7BD8BF" FontSize="12.5" Margin="0,6,0,0" Text="Sync pipeline: idle"/>
                 <TextBlock Name="Values" FontWeight="SemiBold" Margin="0,8,0,0" Text="Waiting for an authenticated stream."/>
               </StackPanel>
             </Border>
@@ -468,9 +534,9 @@
             <Border Background="#171A20" BorderBrush="#30383F" BorderThickness="1" CornerRadius="8" Padding="16">
               <StackPanel>
                 <TextBlock FontSize="16" FontWeight="SemiBold" Text="SurroundLink by STC"/>
-                <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" Text="Version 0.2.1 (Windows Desktop x64) · Local-first proprietary wireless audio"/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,10" Text="Version 0.3.0 (Windows Desktop x64) · Real-time low-latency local-first wireless audio"/>
                 <TextBlock Style="{StaticResource Muted}" Text="© 2026 STC — Shardul Technologies Corporation. All rights reserved."/>
-                <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0" Text="Bundled components retain their respective notices (notices\THIRD_PARTY_NOTICES.md and notices\OpenSSL.txt): CPython 3.11.9 embeddable runtime, OpenSSL 3 libraries, .NET Framework WPF, and Inno Setup."/>
+                <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0" Text="Bundled components retain their respective notices (notices\THIRD_PARTY_NOTICES.md, notices\OpenSSL.txt, notices\Opus.txt): CPython 3.11.9 embeddable runtime, OpenSSL 3 libraries, Xiph libopus, Google Oboe (Android), .NET Framework WPF, and Inno Setup."/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -481,7 +547,7 @@
       <!-- Footer Status Bar -->
       <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#30383F" Padding="0,10,0,0" Margin="0,8,0,0">
         <DockPanel>
-          <TextBlock Name="FooterRight" DockPanel.Dock="Right" Foreground="#9DA8B3" FontSize="12" Text="TCP 47832 · TLS 1.2+ · UDP 47834"/>
+          <TextBlock Name="FooterRight" DockPanel.Dock="Right" Foreground="#9DA8B3" FontSize="12" Text="TCP 47832 · TLS 1.2+ · UDP 47833 · BT RFCOMM"/>
           <TextBlock Name="State" Foreground="#7BD8BF" FontWeight="SemiBold" FontSize="13" Text="Ready"/>
         </DockPanel>
       </Border>
